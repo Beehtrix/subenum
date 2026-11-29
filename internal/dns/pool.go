@@ -1,6 +1,7 @@
 package dns
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,7 +17,13 @@ import (
 const (
 	poolHealthMinLookups = 20               // lookups before a resolver can be benched
 	poolHealthFailPct    = 50               // failure share that benches a resolver
-	poolBenchFor         = 30 * time.Second // how long a benched resolver sits out
+	poolBenchFor         = 30 * time.Second // how long a benched resolver first sits out
+	// A resolver that fails this many lookups in a row is benched at once,
+	// without waiting for a window, and each bench after the first lasts
+	// twice the one before, up to poolBenchMax, until it answers again: a
+	// dead member stops absorbing a window of timeouts every cycle (#463).
+	poolBenchStreak = 3
+	poolBenchMax    = 8 * poolBenchFor
 )
 
 // Pool honesty checks (#105). A member's NXDOMAIN answers are taken at face
@@ -39,8 +46,10 @@ type PoolResolver struct {
 
 	mu          sync.Mutex
 	stats       ResolverStats
-	window      int // lookups since the last health reset
-	windowKO    int // failures in that window
+	window      int           // lookups since the last health reset
+	windowKO    int           // failures in that window
+	streak      int           // failures in a row
+	benchFor    time.Duration // the next bench's length; 0 is poolBenchFor
 	until       time.Time
 	trusted     bool      // passed its last canary check
 	sinceCanary int       // lookups since the last canary check
@@ -364,19 +373,32 @@ func (p *Pool) report(m *PoolResolver, o Outcome) {
 	m.window++
 	m.sinceCanary++
 	switch o {
-	case OutcomeFound:
-		m.stats.Found++
-	case OutcomeNXDomain:
-		m.stats.NXDomain++
+	case OutcomeFound, OutcomeNXDomain:
+		if o == OutcomeFound {
+			m.stats.Found++
+		} else {
+			m.stats.NXDomain++
+		}
+		// It answers: the next bench, if any, starts short again.
+		m.streak, m.benchFor = 0, 0
 	default:
 		m.stats.Failed++
 		m.windowKO++
+		m.streak++
+	}
+	now := p.now()
+	if now.Before(m.until) {
+		return // benched already; lookups in flight report late
+	}
+	if m.streak >= poolBenchStreak || m.window >= poolHealthMinLookups && m.windowKO*100 > m.window*poolHealthFailPct {
+		d := cmp.Or(m.benchFor, poolBenchFor)
+		m.until = now.Add(d)
+		m.benchFor = min(2*d, poolBenchMax)
+		m.stats.Benched++
+		m.window, m.windowKO, m.streak = 0, 0, 0
+		return
 	}
 	if m.window >= poolHealthMinLookups {
-		if m.windowKO*100 > m.window*poolHealthFailPct {
-			m.until = p.now().Add(poolBenchFor)
-			m.stats.Benched++
-		}
 		m.window, m.windowKO = 0, 0
 	}
 }
@@ -410,7 +432,8 @@ func (p *Pool) Disagree(a PoolAnswer, trusted Outcome) {
 
 // checkCanary asks m about a known-existing name when a check is due: always
 // while m is untrusted, else every poolCanaryEvery lookups. An NXDOMAIN
-// answer is a contradiction. Failed checks change nothing.
+// answer is a contradiction. A check that fails counts toward benching m,
+// like a failed lookup (#463).
 func (p *Pool) checkCanary(ctx context.Context, m *PoolResolver, l Lookup) {
 	m.mu.Lock()
 	due := !m.canaryBusy && (!m.trusted || m.sinceCanary >= poolCanaryEvery)
@@ -439,8 +462,12 @@ func (p *Pool) checkCanary(ctx context.Context, m *PoolResolver, l Lookup) {
 		m.trusted = o == OutcomeFound
 	}
 	m.mu.Unlock()
-	if o == OutcomeNXDomain {
+	switch o {
+	case OutcomeNXDomain:
 		p.contradict(m)
+	case OutcomeFound, OutcomeCanceled:
+	default:
+		p.report(m, o)
 	}
 }
 

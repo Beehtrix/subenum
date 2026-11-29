@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/TMHSDigital/subenum/internal/dnstest"
 )
 
 func TestParseResolverList(t *testing.T) {
@@ -319,5 +321,86 @@ func TestPoolPickPrefersAvoidedHealthyOverBenched(t *testing.T) {
 	healthy.until = now.Add(time.Minute)
 	if got := p.pick(healthy); got != benched {
 		t.Fatalf("all benched: pick = %s, want the soonest-unbenched member", got.Addr)
+	}
+}
+
+// TestPoolBenchesDeadMemberFast covers #463: a member that fails a few
+// lookups in a row is benched without waiting for a window of 20, each
+// repeat bench lasts twice the one before up to a cap, and a member that
+// answers again starts over at the shortest bench.
+func TestPoolBenchesDeadMemberFast(t *testing.T) {
+	p := NewPool([]string{"192.0.2.1:53", "192.0.2.2:53"}, time.Second)
+	now := time.Unix(0, 0)
+	p.now = func() time.Time { return now }
+	dead := p.members[0]
+	benchedFor := func() time.Duration {
+		dead.mu.Lock()
+		defer dead.mu.Unlock()
+		return dead.until.Sub(now)
+	}
+	failStreak := func() {
+		for range poolBenchStreak {
+			p.report(dead, OutcomeTimeout)
+		}
+	}
+
+	failStreak()
+	if st := p.Stats()[0]; st.Benched != 1 || benchedFor() != poolBenchFor {
+		t.Fatalf("after %d timeouts: benched %d for %v, want once for %v", poolBenchStreak, st.Benched, benchedFor(), poolBenchFor)
+	}
+	// Lookups still in flight when it was benched do not bench it again.
+	p.report(dead, OutcomeTimeout)
+	if st := p.Stats()[0]; st.Benched != 1 {
+		t.Fatalf("a late failure re-benched it: %d benches", st.Benched)
+	}
+
+	want := poolBenchFor
+	for range 5 {
+		now = now.Add(benchedFor() + time.Second)
+		failStreak()
+		want = min(2*want, poolBenchMax)
+		if got := benchedFor(); got != want {
+			t.Fatalf("repeat bench lasts %v, want %v", got, want)
+		}
+	}
+	if st := p.Stats()[0]; st.Benched != 6 {
+		t.Errorf("benched %d times, want 6", st.Benched)
+	}
+
+	// An answer resets the backoff.
+	now = now.Add(benchedFor() + time.Second)
+	p.report(dead, OutcomeNXDomain)
+	failStreak()
+	if got := benchedFor(); got != poolBenchFor {
+		t.Errorf("bench after an answer lasts %v, want %v again", got, poolBenchFor)
+	}
+
+	// Failures that are not in a row still bench through the window.
+	other := p.members[1]
+	for i := range poolHealthMinLookups {
+		o := OutcomeTimeout
+		if i%3 == 2 {
+			o = OutcomeFound
+		}
+		p.report(other, o)
+	}
+	if st := p.Stats()[1]; st.Benched != 1 {
+		t.Errorf("a member failing two lookups in three: benched %d times, want 1 by the window", st.Benched)
+	}
+}
+
+// TestPoolFailedCanaryCounts covers #463: a member that never answers its
+// canary checks is benched by them, since each one fails like a lookup.
+func TestPoolFailedCanaryCounts(t *testing.T) {
+	srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.Dropped })
+	p := NewPool([]string{srv.Addr}, 50*time.Millisecond)
+	p.AddCanary("www.example.com")
+	l := Lookup{Timeout: 50 * time.Millisecond, Types: []string{"A"}}
+	m := p.members[0]
+	for range poolBenchStreak {
+		p.checkCanary(context.Background(), m, l)
+	}
+	if st := p.Stats()[0]; st.Benched != 1 || st.Failed != poolBenchStreak {
+		t.Errorf("after %d failed canaries: benched %d, failed %d; want 1 and %d", poolBenchStreak, st.Benched, st.Failed, poolBenchStreak)
 	}
 }

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -243,4 +245,27 @@ func FuzzReadDenial(f *testing.F) {
 	f.Add(msgWith(f, dnsmessage.Header{ID: 1, Response: true, RCode: dnsmessage.RCodeNameError}, nil, typeNSEC))
 	f.Add([]byte{0, 1, 0x80})
 	f.Fuzz(func(_ *testing.T, msg []byte) { _, _ = readDenial(msg, 1) })
+}
+
+// TestReadTransferMessageKeepsOnlyHostNames: owners that are not host
+// names (control bytes, spaces, a wildcard) are not returned.
+func TestReadTransferMessageKeepsOnlyHostNames(t *testing.T) {
+	msg := msgWith(t, dnsmessage.Header{ID: 1, Response: true}, []rr{
+		{"example.test.", dnsmessage.TypeSOA},
+		{"www.example.test.", dnsmessage.TypeA},
+		{"evil\x1b[2J.example.test.", dnsmessage.TypeA},
+		{"two words.example.test.", dnsmessage.TypeA},
+		{"*.dev.example.test.", dnsmessage.TypeA},
+		{"_sip._tcp.example.test.", dnsmessage.TypeA},
+		{"example.test.", dnsmessage.TypeSOA},
+	})
+	names := map[string]struct{}{}
+	soas, records := 0, 0
+	if done, err := readTransferMessage(msg, 1, "example.test", names, new(int), &soas, &records); err != nil || !done {
+		t.Fatalf("done %v, err %v", done, err)
+	}
+	got := slices.Sorted(maps.Keys(names))
+	if want := []string{"_sip._tcp.example.test", "www.example.test"}; !slices.Equal(got, want) {
+		t.Errorf("names %q, want %q", got, want)
+	}
 }

@@ -197,8 +197,10 @@ func readTransferMessage(msg []byte, id uint16, zone string, names map[string]st
 			}
 			continue
 		}
+		// Only host names are kept, as the NSEC walk keeps them: an owner
+		// with other bytes in it is not a name the scan can use.
 		name := strings.ToLower(strings.TrimSuffix(rh.Name.String(), "."))
-		if name != zone && strings.HasSuffix(name, "."+zone) {
+		if name != zone && strings.HasSuffix(name, "."+zone) && hostLabels(strings.TrimSuffix(name, "."+zone)) {
 			if _, ok := names[name]; ok {
 				continue
 			}

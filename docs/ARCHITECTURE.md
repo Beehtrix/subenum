@@ -39,7 +39,7 @@ Every package under `internal/` and `pkg/`, summarized from its `// Package` com
 | `internal/diff` | Compares two runs' results: new and missing names, changed records (shared by `-diff` and `pkg/subenum`'s `Diff`) |
 | `internal/cliargs` | Parses command lines whose flags may follow positional arguments, shared by subenum and wordlist-gen |
 | `internal/ct` | Looks up subdomain names in Certificate Transparency logs through crt.sh |
-| `internal/passive` | The `Source` interface behind `-sources`, the source registry, the fan-out that asks every source at once and the merge of source names into candidates (shared by the CLI, the TUI and `pkg/subenum`), and the Wayback Machine source |
+| `internal/passive` | The `Source` interface behind `-sources`, the source registry, the fan-out that asks every source at once and the merge of source names into candidates (shared by the CLI, the TUI and `pkg/subenum`), and the Wayback Machine and Cert Spotter sources |
 | `internal/retryhttp` | Sends the passive sources' HTTP requests, retrying 429, 502, 503, 504 and transport errors |
 | `internal/axfr` | Zone transfer attempts and the DNSSEC denial probe within fixed bounds (shared by `-axfr` and `pkg/subenum`'s `ProbeZone`) |
 | `internal/labzone` | Parses `-simulate-zone` scenario files for lab mode |
@@ -117,8 +117,9 @@ internal/ct/ct.go              - Client.Names: crt.sh lookup
 internal/passive/passive.go    - Source, Known, ParseList, New: the -sources registry; Merge: source names into candidates
 internal/passive/fetch.go      - Gather, FetchAll, Lookup: the source fan-out the CLI, TUI and pkg/subenum share
 internal/passive/wayback.go    - Wayback.Names: hostnames from the Wayback Machine's CDX index
+internal/passive/certspotter.go - CertSpotter.Names: CT names from SSLMate Cert Spotter, paged
 internal/mcp/mcp.go            - Server.Serve: MCP over stdio (initialize, ping, tools/list, tools/call, cancellation)
-pkg/subenum/sources.go         - Source, CertificateTransparency, WaybackMachine: Config.Sources
+pkg/subenum/sources.go         - Source, CertificateTransparency, WaybackMachine, CertSpotter: Config.Sources
 pkg/subenum/zone.go            - ProbeZone, ZoneTransfer: zone transfers and the denial probe
 internal/labzone/labzone.go    - Load, Parse: lab scenario files
 internal/dnsserver/server.go   - Listen: scriptable loopback DNS server

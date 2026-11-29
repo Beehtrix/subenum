@@ -45,12 +45,35 @@ func retryable(code int) bool {
 	return false
 }
 
+// StatusError is the failure Get returns for a response other than 200.
+type StatusError struct {
+	What   string // the caller's prefix, such as "wayback machine lookup"
+	Host   string
+	Code   int    // the status code, such as 429
+	Status string // the status line, such as "429 Too Many Requests"
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%s: %s returned %s", e.What, e.Host, e.Status)
+}
+
 // Get sends a GET request built by newReq through hc, up to Retries more
 // times while it fails in a retryable way and ctx lasts. It returns the
 // first 200 response, whose body the caller closes, or the last failure as
-// an error naming the host and status. what prefixes errors, such as
-// "wayback machine lookup".
+// an error naming the host and status (a *StatusError for a response). what
+// prefixes errors, such as "wayback machine lookup".
 func Get(ctx context.Context, hc *http.Client, what string, newReq func(context.Context) (*http.Request, error)) (*http.Response, error) {
+	return send(ctx, hc, what, newReq, true)
+}
+
+// GetQuota is Get for a service whose 429 means a quota for the hour is
+// spent (#416): a 429 is returned at once, as a *StatusError, instead of
+// being retried seconds later to the same answer.
+func GetQuota(ctx context.Context, hc *http.Client, what string, newReq func(context.Context) (*http.Request, error)) (*http.Response, error) {
+	return send(ctx, hc, what, newReq, false)
+}
+
+func send(ctx context.Context, hc *http.Client, what string, newReq func(context.Context) (*http.Request, error), retry429 bool) (*http.Response, error) {
 	var last error
 	for attempt := 0; ; attempt++ {
 		req, err := newReq(ctx)
@@ -68,9 +91,9 @@ func Get(ctx context.Context, hc *http.Client, what string, newReq func(context.
 		case resp.StatusCode == http.StatusOK:
 			return resp, nil
 		default:
-			last = fmt.Errorf("%s: %s returned %s", what, req.URL.Host, resp.Status)
+			last = &StatusError{What: what, Host: req.URL.Host, Code: resp.StatusCode, Status: resp.Status}
 			_ = resp.Body.Close()
-			if !retryable(resp.StatusCode) {
+			if !retryable(resp.StatusCode) || (!retry429 && resp.StatusCode == http.StatusTooManyRequests) {
 				return nil, last
 			}
 			wait = retryAfter(resp.Header.Get("Retry-After"), time.Now())

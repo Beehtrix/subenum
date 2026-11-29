@@ -74,8 +74,9 @@ const defaultMCPMaxCalls = 100
 // mcpSources builds the passive sources -sources may enable, by name. Tests
 // replace it so no request leaves the machine.
 var mcpSources = map[string]func() subenum.Source{
-	"ct":      subenum.CertificateTransparency,
-	"wayback": subenum.WaybackMachine,
+	"ct":          subenum.CertificateTransparency,
+	"wayback":     subenum.WaybackMachine,
+	"certspotter": subenum.CertSpotter,
 }
 
 // mcpSourceNames lists mcpSources' keys in a fixed order.

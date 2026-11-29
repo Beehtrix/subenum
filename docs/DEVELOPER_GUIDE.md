@@ -138,7 +138,7 @@ subenum/
 │   │   ├── eta.go              # Progress ETA estimate
 │   │   ├── log.go              # -log-format: text or JSON diagnostics on stderr
 │   │   └── *_test.go           # Writer, file, ETA tests
-│   ├── passive/                # -sources: Source interface, registry, Wayback Machine source
+│   ├── passive/                # -sources: Source interface, registry, Wayback Machine and Cert Spotter sources
 │   ├── permute/                # -permute candidate generation
 │   ├── report/                 # Run-quality report built from finished scans
 │   ├── retryhttp/              # Retrying HTTP client for the passive sources

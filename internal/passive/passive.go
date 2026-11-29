@@ -1,6 +1,7 @@
 // Package passive names the keyless passive sources whose names seed a scan
-// (#193): Certificate Transparency through crt.sh, and the Wayback Machine's
-// URL index. A source only proposes candidates; the scan still resolves each
+// (#193): Certificate Transparency through crt.sh, the Wayback Machine's
+// URL index, and Certificate Transparency through SSLMate Cert Spotter
+// (#416). A source only proposes candidates; the scan still resolves each
 // one, so a stale name costs a query, never a false result.
 package passive
 
@@ -8,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -37,10 +39,10 @@ func (t *Truncated) Error() string {
 }
 
 // Known lists the sources -sources accepts, in the order they run.
-var Known = []string{"ct", "wayback"}
+var Known = []string{"ct", "wayback", "certspotter"}
 
 // Labels are human-readable names for messages.
-var Labels = map[string]string{"ct": "Certificate Transparency", "wayback": "Wayback Machine"}
+var Labels = map[string]string{"ct": "Certificate Transparency", "wayback": "Wayback Machine", "certspotter": "Cert Spotter"}
 
 // Options configure the built-in sources.
 type Options struct {
@@ -81,6 +83,8 @@ func New(name string, opts Options) (Source, error) {
 		return ctSource{ct.Client{BaseURL: opts.BaseURLs["ct"], UserAgent: opts.UserAgent}}, nil
 	case "wayback":
 		return Wayback{BaseURL: opts.BaseURLs["wayback"], UserAgent: opts.UserAgent}, nil
+	case "certspotter":
+		return CertSpotter{BaseURL: opts.BaseURLs["certspotter"], UserAgent: opts.UserAgent, APIKey: os.Getenv(CertSpotterKeyEnv)}, nil
 	}
 	return nil, fmt.Errorf("unknown source %q", name)
 }

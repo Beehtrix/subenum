@@ -236,7 +236,7 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 		offsetSchema,
 	}
 	if len(cfg.sources) > 0 {
-		props = append(props, schemaField{"sources", map[string]any{"type": "array", "items": map[string]any{"enum": cfg.sources}, "description": "Passive sources to seed candidates from before the scan; default none. Their names are added to words after dedupe, count against max_queries, and are each verified by a lookup. One HTTPS request per source."}})
+		props = append(props, schemaField{"sources", map[string]any{"type": "array", "items": map[string]any{"enum": cfg.sources}, "description": "Passive sources to seed candidates from before the scan; default none. Their names are added to words after dedupe, count against max_queries, and are each verified by a lookup. One HTTPS request per source; certspotter makes one per page, up to 10."}})
 	}
 	if cfg.axfr {
 		props = append(props, schemaField{"zone_transfer", map[string]any{"type": "boolean", "description": "Before the scan, ask each of the domain's name servers for a full zone transfer (AXFR), and one how the zone proves a name does not exist. The names a transfer gives are added like a source's and verified by a lookup. A server that allows it is a finding: the report's zone_transfer lists them. These queries go to the domain's own name servers, about four per server, and are not paced."}})

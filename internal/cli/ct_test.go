@@ -181,6 +181,62 @@ func TestE2EPassiveSources(t *testing.T) {
 	}
 }
 
+// TestE2ECertSpotter covers #416: -sources certspotter reads Cert Spotter's
+// pages, its names are candidates whose results name it, and the report has
+// its entry. -ct does not fall back to it.
+func TestE2ECertSpotter(t *testing.T) {
+	t.Parallel()
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch q.Name {
+		case "www.example.com", "vpn.example.com":
+			if q.Type == dnsmessage.TypeA {
+				return dnstest.Reply{A: []string{"192.0.2.10"}}
+			}
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	spotter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("after") != "" {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[{"id":"9","dns_names":["*.vpn.example.com","gone.example.com"]}]`))
+	}))
+	defer spotter.Close()
+	ctDown := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer ctDown.Close()
+
+	wl := writeFile(t, "wl.txt", "www\n")
+	stats := filepath.Join(t.TempDir(), "run.json")
+	urls := map[string]string{"ct": ctDown.URL + "/", "certspotter": spotter.URL}
+	code, out := runCLIWith(t, runArgs{sourceURLs: urls,
+		args: append(localArgs("-sources", "certspotter", "-format", "jsonl", "-dns-server", srv.Addr, "-type", "A", "-progress=false", "-stats", stats, "-w", wl), "example.com")})
+	if code != 0 || !strings.Contains(out, `"subdomain":"vpn.example.com"`) || !strings.Contains(out, `"sources":["certspotter"]`) {
+		t.Fatalf("exit %d, results %q: want vpn.example.com proposed by certspotter", code, out)
+	}
+	var s output.Summary
+	data, err := os.ReadFile(stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		t.Fatal(err)
+	}
+	if src := s.Targets[0].Sources; len(src) != 1 || src[0] != (output.SourceSummary{Name: "certspotter", Names: 2, Found: 1}) {
+		t.Errorf("report sources = %+v, want certspotter 2 (1 found)", src)
+	}
+
+	// crt.sh failing does not bring Cert Spotter in.
+	code, out = runCLIWith(t, runArgs{sourceURLs: urls,
+		args: append(localArgs("-ct", "-dns-server", srv.Addr, "-type", "A", "-progress=false", "-w", wl), "example.com")})
+	if code != 0 || strings.Contains(out, "vpn.example.com") {
+		t.Errorf("-ct with crt.sh down: exit %d, results %q; want no Cert Spotter names", code, out)
+	}
+}
+
 // TestE2ELabRefusesSources: passive sources reach external services, so lab
 // mode refuses them, and simulation ignores them with a note.
 func TestE2ELabRefusesSources(t *testing.T) {

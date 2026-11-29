@@ -412,7 +412,8 @@ func (s *session) announceSimulation() {
 		out.Info("")
 	}
 	if len(s.in.sources) > 0 {
-		// Passive sources are HTTPS requests (crt.sh, the Wayback Machine):
+		// Passive sources are HTTPS requests (crt.sh, the Wayback Machine,
+		// Cert Spotter):
 		// they would send the target off the machine despite the banner
 		// above (#150, #193).
 		which := "-sources is"

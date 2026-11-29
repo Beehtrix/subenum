@@ -277,7 +277,7 @@ Emits a single JSON array of objects, each with the subdomain and its resolved r
 ]
 ```
 
-`sources` names what proposed the name: `wordlist`, `ct`, `wayback` and `axfr`, every one that had it, or `permute` alone for a `-permute` hit.
+`sources` names what proposed the name: `wordlist`, `ct`, `wayback`, `certspotter` and `axfr`, every one that had it, or `permute` alone for a `-permute` hit.
 
 JSON is streamed: each element is written as it is found, and the array is closed when the scan ends, so a run interrupted with Ctrl+C still leaves a valid document.
 

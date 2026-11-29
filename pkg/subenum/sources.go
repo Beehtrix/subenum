@@ -34,6 +34,15 @@ func WaybackMachine() Source {
 	return builtinSource("wayback")
 }
 
+// CertSpotter returns the source behind the CLI's -sources certspotter:
+// names in Certificate Transparency logs through SSLMate Cert Spotter, a
+// second CT index for when crt.sh is down (#416). No API key is needed; one
+// in CERTSPOTTER_API_KEY raises the small unauthenticated hourly quota. It
+// reads up to 10 pages, one HTTPS request each, per scan.
+func CertSpotter() Source {
+	return builtinSource("certspotter")
+}
+
 // builtinSource builds a source from the same registry as the CLI's
 // -sources (#265).
 func builtinSource(name string) Source {

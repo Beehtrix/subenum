@@ -385,7 +385,7 @@ func TestFormViewRows(t *testing.T) {
 	want := []string{
 		"▸ Domain*:            > e.g. example.com",
 		"  Wordlist:           > empty = bundled top-5000 list",
-		"  Sources:            > optional, ct,wayback",
+		"  Sources:            > optional, ct,wayback,certspotter",
 		"  Simulate:           OFF",
 		"  Hit Rate (%):         (enable Simulate)",
 		"  DNS Server:         > 8.8.8.8:53",

@@ -306,6 +306,12 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	if err != nil {
 		return f, positionals, fs, err
 	}
+	// Normalize -dns-server once, whichever of flag, env or config set it,
+	// so every path that dials it (the scan, -axfr, -nsec-walk, -ptr, the
+	// -dry-run preflight) gets host:53 for a bare IP (#459).
+	if normalized, err := validate.NormalizeDNSServer(f.dnsServer); err == nil {
+		f.dnsServer = normalized
+	}
 	return f, positionals, fs, cfgErr
 }
 
@@ -924,10 +930,6 @@ func scanOptions(f cliFlags, in *runtimeInputs, p scanPass, logf dns.Logf) scan.
 	if p.flat {
 		recursive, depth = false, 1
 	}
-	dnsServer := f.dnsServer
-	if normalized, err := validate.NormalizeDNSServer(dnsServer); err == nil {
-		dnsServer = normalized
-	}
 	return scan.Options{
 		Config: scan.Config{
 			Domain:           p.domain,
@@ -936,7 +938,7 @@ func scanOptions(f cliFlags, in *runtimeInputs, p scanPass, logf dns.Logf) scan.
 			RecursiveEntries: p.deepEntries,
 			Concurrency:      f.concurrency,
 			Timeout:          time.Duration(f.timeoutMs) * time.Millisecond,
-			DNSServer:        dnsServer,
+			DNSServer:        f.dnsServer,
 			Simulate:         f.testMode,
 			HitRate:          f.testHitRate,
 			Seed:             f.seed,

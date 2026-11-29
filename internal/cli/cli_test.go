@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"flag"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,6 +16,35 @@ import (
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
+
+// TestParseFlagsNormalizesDNSServer pins a bare-IP -dns-server, from the
+// command line or from a config/env default, to host:53 once at parse time, so
+// -axfr, -nsec-walk and the -dry-run preflight dial a full address (#459).
+func TestParseFlagsNormalizesDNSServer(t *testing.T) {
+	cases := []struct {
+		name     string
+		args     []string
+		defaults func(*flag.FlagSet) error
+		want     string
+	}{
+		{"flag bare IPv4", []string{"-dns-server", "127.0.0.1", "example.com"}, nil, "127.0.0.1:53"},
+		{"flag bare IPv6", []string{"-dns-server", "::1", "example.com"}, nil, "[::1]:53"},
+		{"flag with port", []string{"-dns-server", "127.0.0.1:5353", "example.com"}, nil, "127.0.0.1:5353"},
+		{"flag DoT", []string{"-dns-server", "tls://dns.example", "example.com"}, nil, "tls://dns.example"},
+		{"config default bare IP", []string{"example.com"}, func(fs *flag.FlagSet) error { return fs.Set("dns-server", "127.0.0.2") }, "127.0.0.2:53"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _, _, err := parseFlagsWith(tc.args, tc.defaults, io.Discard)
+			if err != nil {
+				t.Fatalf("parseFlags: %v", err)
+			}
+			if f.dnsServer != tc.want {
+				t.Errorf("dnsServer = %q, want %q", f.dnsServer, tc.want)
+			}
+		})
+	}
+}
 
 func TestParseFlagsInterspersed(t *testing.T) {
 	cases := []struct {

@@ -13,7 +13,6 @@ import (
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/scan"
-	"github.com/TMHSDigital/subenum/internal/validate"
 	"github.com/TMHSDigital/subenum/internal/wordlist"
 )
 
@@ -106,11 +105,7 @@ func lookupPTRs(ctx context.Context, s *session, addrs []string) ptrLookups {
 		todo = todo[:m]
 	}
 	timeout := time.Duration(s.f.timeoutMs) * time.Millisecond
-	server := s.f.dnsServer
-	if normalized, err := validate.NormalizeDNSServer(server); err == nil {
-		server = normalized
-	}
-	l := dns.Lookup{Resolver: dns.NewResolver(timeout, server), Timeout: timeout}
+	l := dns.Lookup{Resolver: dns.NewResolver(timeout, s.f.dnsServer), Timeout: timeout}
 	defer dns.CloseIdleConnections(l.Resolver)
 	var sent atomic.Int64
 	ctx = dns.WithQueryCounter(dns.WithLimiter(ctx, dns.NewRateLimiter(s.f.rate)), &sent)

@@ -329,6 +329,32 @@ func TestDockerLicenseLabelMatchesCitation(t *testing.T) {
 	}
 }
 
+// TestActionReleaseMatchesCitation keeps the release a SHA-pinned action
+// installs (ACTION_RELEASE in action.yml) on CITATION.cff's version, which the
+// release job checks against the tag, so each release's action.yml installs
+// that release (#462).
+func TestActionReleaseMatchesCitation(t *testing.T) {
+	field := func(path, prefix string) string {
+		t.Helper()
+		contents, err := os.ReadFile(path) //nolint:gosec // a repo file
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(strings.ReplaceAll(string(contents), "\r\n", "\n"), "\n") {
+			if value, ok := strings.CutPrefix(strings.TrimSpace(line), prefix); ok {
+				return strings.TrimSpace(value)
+			}
+		}
+		t.Fatalf("%s has no %q", path, prefix)
+		return ""
+	}
+	citation := field("CITATION.cff", "version:")
+	stamped := field("action.yml", "ACTION_RELEASE:")
+	if stamped != "v"+citation {
+		t.Errorf("action.yml's ACTION_RELEASE is %q, CITATION.cff says version %s: set it to v%s in the release commit", stamped, citation, citation)
+	}
+}
+
 // TestREADMEFlagTableCoversCLI keeps the hand-written README table complete
 // when a CLI flag is added. The website table is generated, but the README is
 // maintained separately for quick reference (#137).

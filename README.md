@@ -292,7 +292,7 @@ This table describes `main`, which can be ahead of the latest release: a release
 | `-retry-inconclusive` | `false` | After each scan, look up once more (against `-dns-server`, never the `-r` pool) every name that timed out, was refused or failed. An answer replaces the first outcome in the counts; a name that resolves is reported, but not expanded by `-recursive`. Skipped after an abort, an interrupt or once `-max-duration` runs out. The report counts `retried` and `recovered` |
 | `-inconclusive <file>` | n/a | Write the names still without an answer (timeout, refused, other) to this file, one per line, sorted, so a later run can retry them with `-w <file>` |
 | **Output** | | |
-| `-o <file>` | n/a | Write results to file in addition to stdout; repeat for several files, each in `-format` or in the format named as a prefix (`-o names.txt -o jsonl:results.jsonl`) |
+| `-o <file>` | n/a | Write results to file in addition to stdout; repeat for several files, each in the format named as a prefix (`-o names.txt -o jsonl:results.jsonl`), else, unless `-format` is set, in the one its `.json`, `.jsonl`/`.ndjson`, `.csv` or `.txt` extension names, else in `-format` |
 | `-format <fmt>` | `text` | Output format: `text`, `json`, `jsonl` (one object per line, streamed), or `csv` |
 | `-show-records` | `false` | In `text` format, append each result's records as `TYPE=value` |
 | `-silent` | `false` | Pipeline mode: bare result names on stdout, only errors (and a one-line simulation warning) on stderr. See [Pipelines](https://tmhsdigital.github.io/subenum/pipelines.html) |

@@ -141,3 +141,54 @@ func TestE2EResumeIgnoresUnreadWordFiles(t *testing.T) {
 		t.Errorf("resume after an unread -permute-w changed: exit %d\n%s", code, out)
 	}
 }
+
+// TestE2EOutputFormatFromExtension covers #490: without -format, -o picks
+// the format its extension names; a name without a known extension follows
+// -format; with -format set it wins, and a disagreeing extension is noted.
+func TestE2EOutputFormatFromExtension(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	wl := writeFile(t, "wl.txt", e2eWords)
+	p := func(name string) string { return filepath.Join(dir, name) }
+	run := func(extra ...string) string {
+		t.Helper()
+		args := append([]string{"-simulate", "-seed", "3", "-hit-rate", "100", "-progress=false", "-w", wl}, extra...)
+		code, out := runCLIMerged(t, append(args, "example.com")...)
+		if code != exitOK {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+		return out
+	}
+	read := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile(p(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	run("-o", p("out.json"), "-o", p("out.csv"), "-o", p("out.ndjson"), "-o", p("out"), "-o", "jsonl:"+p("pref.txt"))
+	if s := read("out.json"); !strings.HasPrefix(strings.TrimSpace(s), "[") {
+		t.Errorf("out.json is not a JSON array:\n%s", s)
+	}
+	if s := read("out.csv"); !strings.HasPrefix(s, "subdomain,") {
+		t.Errorf("out.csv is not CSV:\n%s", s)
+	}
+	if s := read("out.ndjson"); !strings.HasPrefix(s, "{") {
+		t.Errorf("out.ndjson is not JSONL:\n%s", s)
+	}
+	if s := read("out"); strings.ContainsAny(s, "{[,") {
+		t.Errorf("out (no extension) is not text:\n%s", s)
+	}
+	if s := read("pref.txt"); !strings.HasPrefix(s, "{") {
+		t.Errorf("a jsonl: prefix lost to the .txt extension:\n%s", s)
+	}
+
+	out := run("-format", "text", "-o", p("forced.json"))
+	if s := read("forced.json"); strings.HasPrefix(strings.TrimSpace(s), "[") {
+		t.Errorf("-format text did not win over the .json extension:\n%s", s)
+	}
+	if !strings.Contains(out, "is written as text, as -format says") {
+		t.Errorf("no note about the disagreeing extension:\n%s", out)
+	}
+}

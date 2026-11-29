@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -244,7 +245,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.IntVar(&f.testHitRate, "hit-rate", scan.DefaultHitRate, "In simulation mode, percentage of names that resolve (1-100)")
 	fs.Uint64Var(&f.seed, "seed", 0, "In simulation mode, seed for reproducible results (0 = random; the seed used is printed)")
 	fs.StringVar(&f.simZone, "simulate-zone", "", "Lab mode: answer every query from this scenario file, or a built-in scenario such as lab1 (lab1-lab6, lab7, lab8, lab9, lab10, lab11), via a local DNS server, so no traffic leaves the machine (see the Labs page)")
-	fs.Var(&f.outputs, "o", "Write results to `file` (in addition to stdout); repeat for several files, each in -format or in the format named as a prefix, format:path (jsonl:results.jsonl)")
+	fs.Var(&f.outputs, "o", "Write results to `file` (in addition to stdout); repeat for several files, each in the format named as a prefix, format:path (jsonl:results.jsonl), else in the one its .json, .jsonl, .ndjson, .csv or .txt extension names unless -format is set, else in -format")
 	fs.IntVar(&f.attempts, "attempts", 0, "Total DNS resolution attempts per subdomain, 1 = no retry (default 1)")
 	fs.IntVar(&f.retries, "retries", 0, "Deprecated: use -attempts instead")
 	fs.BoolVar(&f.force, "force", false, "Continue scanning even if wildcard DNS is detected")
@@ -725,7 +726,7 @@ type outputTarget struct {
 // parseOutputs resolves the -o values; a file without a prefix takes def,
 // the -format of stdout. The same file given twice, however it is spelled,
 // is refused: both would replace one file (#378).
-func parseOutputs(specs []string, def output.Format) ([]outputTarget, error) {
+func parseOutputs(specs []string, def output.Format, formatSet bool, notice func(string, ...any)) ([]outputTarget, error) {
 	targets := make([]outputTarget, 0, len(specs))
 	for _, spec := range specs {
 		name, path := splitOutputSpec(spec)
@@ -734,6 +735,15 @@ func parseOutputs(specs []string, def output.Format) ([]outputTarget, error) {
 			var err error
 			if format, err = output.ParseFormat(name); err != nil {
 				return nil, err
+			}
+		} else if ext, ok := extensionFormat(path); ok {
+			// A known extension picks the file's format unless -format
+			// was set, so -o out.json writes JSON, not text (#490).
+			switch {
+			case !formatSet:
+				format = ext
+			case ext != def && notice != nil:
+				notice("Note: -o %s is written as %s, as -format says; prefix it (%s:%s) to choose its format", path, formatName(def), formatName(ext), path)
 			}
 		}
 		for _, t := range targets {
@@ -744,6 +754,35 @@ func parseOutputs(specs []string, def output.Format) ([]outputTarget, error) {
 		targets = append(targets, outputTarget{path: path, format: format})
 	}
 	return targets, nil
+}
+
+// extensionFormat is the output format a file name's extension names:
+// .json, .jsonl or .ndjson, .csv and .txt.
+func extensionFormat(path string) (output.Format, bool) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".json":
+		return output.FormatJSON, true
+	case ".jsonl", ".ndjson":
+		return output.FormatJSONL, true
+	case ".csv":
+		return output.FormatCSV, true
+	case ".txt":
+		return output.FormatText, true
+	}
+	return output.FormatText, false
+}
+
+// formatName is the -format value of f.
+func formatName(f output.Format) string {
+	switch f {
+	case output.FormatJSON:
+		return "json"
+	case output.FormatJSONL:
+		return "jsonl"
+	case output.FormatCSV:
+		return "csv"
+	}
+	return "text"
 }
 
 // checkOutputFiles refuses two outputs that name the same file: the last one

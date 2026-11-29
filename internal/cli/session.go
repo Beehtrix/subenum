@@ -322,7 +322,7 @@ func (s *session) configure() (domain string, code int, ok bool) {
 		out.Error("%v", formatErr)
 		return "", exitUsage, false
 	}
-	outputs, outputsErr := parseOutputs(f.outputs.specs, format)
+	outputs, outputsErr := parseOutputs(f.outputs.specs, format, s.in.defaults.source(fs, "format") != sourceDefault, out.Info)
 	if outputsErr == nil {
 		outputsErr = checkOutputFiles(*f, outputs)
 	}

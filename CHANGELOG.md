@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-r` also takes a comma-separated list of resolvers (`-r 1.1.1.1,tls://9.9.9.9`) when no file has that name, so a one-liner, a Docker run or the Action's `args` can use a resolver pool without writing a file first. A file always wins, so existing names keep working (#491).
 
 ### Changed
+- `-o results.json` without a prefix now writes JSON: when `-format` is not set, a `.json`, `.jsonl`/`.ndjson`, `.csv` or `.txt` extension picks the file's format. With `-format` set it still wins, with a note when the extension disagrees; prefixes are unchanged (#490).
 - The GitHub Action installs the release that matches it by default: the tag it is pinned to (`uses: TMHSDigital/subenum@v0.12.0`), or for a commit SHA or branch the release its `action.yml` shipped with, instead of the newest release, so a pinned action no longer runs against a binary it was never tested with. `version: latest` still installs the newest release when set (#462).
 
 ### Fixed

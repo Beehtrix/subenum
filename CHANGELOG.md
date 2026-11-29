@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A bare-IP `-dns-server` (`1.1.1.1`, from the flag, the config file or `SUBENUM_DNS_SERVER`) now works for `-axfr`, `-nsec-walk` and the `-dry-run` preflight too; they failed with "missing port in address" while the scan itself worked. The value is normalized to `host:53` once, when the flags are parsed (#459).
+- `-max-duration` is kept under a low `-rate`: workers waiting for a rate slot when the budget ran out still sent their queries afterwards, so a 2 s budget at `-rate 5` ran about 43 s. No slot is handed out past the deadline now, a name's queries are sent all together or not at all, and names that never got a slot are counted as skipped and stay resumable (#460).
+
 ## [0.12.0] - 2026-11-29
 
 ### Added

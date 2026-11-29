@@ -1,0 +1,44 @@
+name: Vulncheck
+
+# govulncheck also runs on every push, but a Go standard-library advisory
+# can land in a quiet week, and with Dependabot gone the pins are bumped by
+# hand (#485). This checks weekly, and on demand, against the toolchain
+# releases are built with and against the Docker image's builder, whose Go
+# version is pinned in the Dockerfile and can fall behind.
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [ stable, docker-builder ]
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    # The Go version of the Dockerfile's golang:<version>-alpine builder.
+    - name: Builder Go version
+      id: builder
+      shell: bash
+      run: |
+        v=$(sed -nE 's/^FROM .*golang:([0-9.]+)-alpine.*/\1/p' Dockerfile | head -n1)
+        test -n "$v" || { echo "::error::no golang:<version>-alpine builder in the Dockerfile"; exit 1; }
+        echo "version=$v" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      with:
+        go-version: ${{ matrix.toolchain == 'stable' && 'stable' || steps.builder.outputs.version }}
+        check-latest: ${{ matrix.toolchain == 'stable' }}
+
+    - name: Run govulncheck
+      env:
+        GOTOOLCHAIN: local
+      run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...

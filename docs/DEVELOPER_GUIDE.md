@@ -66,7 +66,8 @@ subenum/
 │   │   ├── codeql.yml          # Weekly CodeQL security analysis
 │   │   ├── devcontainer.yml    # Builds the dev container and runs checks in it
 │   │   ├── fuzz.yml            # Weekly (and on-demand) run of every fuzz target
-│   │   └── pages.yml           # GitHub Pages deployment
+│   │   ├── pages.yml           # GitHub Pages deployment
+│   │   └── vulncheck.yml       # Weekly govulncheck on the release and Docker builder toolchains
 │   ├── SECURITY.md             # Vulnerability disclosure policy
 │   ├── ISSUE_TEMPLATE/
 │   │   ├── bug_report.yml      # Structured bug report form

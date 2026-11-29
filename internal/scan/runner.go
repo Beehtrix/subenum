@@ -115,6 +115,10 @@ type Config struct {
 	// resolveHook, if set, replaces the simulation and live lookups (see resolve).
 	// Tests inject classified outcomes through this field without network I/O.
 	resolveHook func(ctx context.Context, domain string) ([]dns.Record, dns.Outcome)
+	// zonePort, if set, replaces port 53 on the zone's name server addresses
+	// the delegation check finds, so tests can run that path against local
+	// servers (#468).
+	zonePort string
 
 	scope    *scope             // built from Exclude by Run
 	takeover *dns.TakeoverCache // one CNAME-target lookup per target per scan (#121)

@@ -91,3 +91,18 @@ func TestAskDelegationPacedAndCounted(t *testing.T) {
 		t.Errorf("sent %d, counted %d, rate slots %d; want 2 each (UDP, then TCP)", sent, counted.Load(), reserved)
 	}
 }
+
+// TestReadDelegationRejectsForeignReply covers #468: a reply with another
+// query's ID, or one that is not a response, gives no hosts.
+func TestReadDelegationRejectsForeignReply(t *testing.T) {
+	const id, name = 0x4242, "old.example.com"
+	for desc, msg := range map[string][]byte{
+		"wrong ID":       coveringReply(t, id+1, true, dnsmessage.RCodeSuccess, name, "", ""),
+		"not a response": coveringReply(t, id, false, dnsmessage.RCodeSuccess, name, "", ""),
+	} {
+		hosts, err := readDelegation(msg, id, name)
+		if err == nil || !strings.Contains(err.Error(), "unexpected message") || hosts != nil {
+			t.Errorf("%s: hosts %v, err %v; want an unexpected-message error and no hosts", desc, hosts, err)
+		}
+	}
+}

@@ -2,9 +2,13 @@ package scan
 
 import (
 	"context"
+	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/dnstest"
@@ -147,5 +151,94 @@ func TestDelegationCheckWithoutNameServers(t *testing.T) {
 	}
 	if st.ParentQueries != 1 || st.ParentChecks != 0 {
 		t.Errorf("parent checks %d, queries %d; want 0 and 1 (the NS lookup)", st.ParentChecks, st.ParentQueries)
+	}
+}
+
+// zoneLookupConfig is a delegation-check config that finds the zone's name
+// servers the way a real scan does: through resolver, with no ZoneServer,
+// and with their addresses reached on the zone server's port (#468).
+func zoneLookupConfig(resolver, zone *dnstest.Server) Config {
+	_, port, _ := net.SplitHostPort(zone.Addr)
+	return Config{
+		Domain: "example.com", Types: []string{"A", "NS"}, Timeout: time.Second,
+		DNSServer: resolver.Addr, Resolver: dns.NewResolver(time.Second, resolver.Addr),
+		zonePort: port, scope: newScope(nil),
+	}
+}
+
+// TestDelegationFindsZoneNameServers covers #468: without the lab shortcut,
+// the check looks up the zone's name servers through the resolver, keeps
+// every address of each, asks them in turn, moves past one that fails, and
+// counts the lookups and queries it sent.
+func TestDelegationFindsZoneNameServers(t *testing.T) {
+	zone := delegationZone(t, false)
+	resolver := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch {
+		case q.Name == "example.com" && q.Type == dnsmessage.TypeNS:
+			return dnstest.Reply{NS: []string{"ns1.example.com", "ns2.example.com"}}
+		case q.Name == "ns1.example.com" && q.Type == dnsmessage.TypeA:
+			return dnstest.Reply{A: []string{"127.0.0.1"}}
+		case q.Name == "ns2.example.com" && q.Type == dnsmessage.TypeA:
+			return dnstest.Reply{A: []string{"127.0.0.2"}} // nothing answers there
+		case q.Name == "example.com" || strings.HasPrefix(q.Name, "ns"):
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	p := &parentZone{cfg: zoneLookupConfig(resolver, zone)}
+	_, port, _ := net.SplitHostPort(zone.Addr)
+	endpoints, errMsg := p.servers(context.Background())
+	good, bad := net.JoinHostPort("127.0.0.1", port), net.JoinHostPort("127.0.0.2", port)
+	if errMsg != "" || len(endpoints) != 2 || !slices.Contains(endpoints, good) || !slices.Contains(endpoints, bad) {
+		t.Fatalf("endpoints %v (err %q), want %s and %s", endpoints, errMsg, good, bad)
+	}
+	lookups := p.queries.Load()
+	if lookups != 5 { // NS, then A and AAAA for each host
+		t.Errorf("name server lookups counted %d queries, want 5", lookups)
+	}
+
+	// The one that fails is asked first, then the next one answers.
+	p.endpoints = []string{bad, good}
+	var notices []string
+	records := p.delegation(context.Background(), "old.example.com", func(m string) { notices = append(notices, m) })
+	if want := (dns.Record{Type: "NS", Value: "ns1.gone.example.net"}); len(records) != 1 || records[0] != want {
+		t.Errorf("records %v, want %v from the second name server", records, want)
+	}
+	if len(notices) != 0 || p.checks.Load() != 1 {
+		t.Errorf("notices %q, checks %d; want none and 1", notices, p.checks.Load())
+	}
+	if n := zone.QueriesFor("old.example.com", dnsmessage.TypeNS); n != 1 {
+		t.Errorf("the answering name server saw %d delegation queries, want 1", n)
+	}
+	if p.queries.Load() <= lookups {
+		t.Errorf("queries %d after the check, want the delegation queries counted on top of %d", p.queries.Load(), lookups)
+	}
+}
+
+// TestDelegationUnresolvedNameServers covers #468: when none of the zone's
+// name servers resolves, no check is made and the reason is noticed once.
+func TestDelegationUnresolvedNameServers(t *testing.T) {
+	zone := delegationZone(t, false)
+	resolver := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Name == "example.com" && q.Type == dnsmessage.TypeNS {
+			return dnstest.Reply{NS: []string{"ns1.gone.example.net"}}
+		}
+		if q.Name == "example.com" {
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	p := &parentZone{cfg: zoneLookupConfig(resolver, zone)}
+	var notices []string
+	for _, name := range []string{"old.example.com", "old2.example.com"} {
+		if r := p.delegation(context.Background(), name, func(m string) { notices = append(notices, m) }); r != nil {
+			t.Errorf("%s: records %v, want none", name, r)
+		}
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], "none of the name servers of example.com could be resolved") {
+		t.Errorf("notices %q, want one naming the unresolved name servers", notices)
+	}
+	if p.checks.Load() != 0 || zone.Queries() != 0 {
+		t.Errorf("checks %d, zone queries %d; want 0 and 0", p.checks.Load(), zone.Queries())
 	}
 }

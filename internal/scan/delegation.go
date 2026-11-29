@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
@@ -63,9 +64,10 @@ func (p *parentZone) servers(ctx context.Context) ([]string, string) {
 			p.err = errMsg
 			return
 		}
+		port := cmp.Or(cfg.zonePort, "53")
 		for _, ns := range servers {
 			for _, addr := range ns.Addrs {
-				if ep := net.JoinHostPort(addr, "53"); !slices.Contains(p.endpoints, ep) {
+				if ep := net.JoinHostPort(addr, port); !slices.Contains(p.endpoints, ep) {
 					p.endpoints = append(p.endpoints, ep)
 				}
 			}

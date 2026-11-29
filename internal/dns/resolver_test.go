@@ -483,3 +483,24 @@ func TestResolveTypesSlowADoesNotStarveAAAA(t *testing.T) {
 		t.Fatalf("err = %v, want the A timeout reported", err)
 	}
 }
+
+// TestFingerprintProbesConcurrent covers #464: the five initial wildcard
+// probes go out together, so against a server 200 ms away the check takes
+// about one round trip, not five.
+func TestFingerprintProbesConcurrent(t *testing.T) {
+	srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply {
+		return dnstest.Reply{RCode: dnsmessage.RCodeNameError, Delay: 200 * time.Millisecond}
+	})
+	start := time.Now()
+	l := Lookup{Resolver: NewResolver(2*time.Second, srv.Addr), Timeout: 2 * time.Second, Attempts: 1, Types: []string{"A"}}
+	is, fp, err := l.FingerprintWildcard(context.Background(), "example.com")
+	if err != nil || is || len(fp) != 0 {
+		t.Fatalf("FingerprintWildcard = %v, %v, %v; want no wildcard", is, fp, err)
+	}
+	if elapsed := time.Since(start); elapsed > 700*time.Millisecond {
+		t.Errorf("five probes took %v at 200 ms each: they were sent one after another", elapsed)
+	}
+	if n := srv.Queries(); n != fingerprintProbes {
+		t.Errorf("%d probe queries, want %d", n, fingerprintProbes)
+	}
+}

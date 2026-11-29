@@ -712,23 +712,43 @@ func (l Lookup) checkWildcard(ctx context.Context, domain string, probes int, sa
 		}
 		return grew
 	}
-	probe := func() error {
+	lookup := func() ([]Record, error) {
 		recs, o := l.Resolve(ctx, RandomLabel()+"."+domain)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 		if o != OutcomeFound && o != OutcomeNXDomain {
-			return fmt.Errorf("%w for %s: probe lookup failed (%s) after %d attempt(s)", ErrWildcardInconclusive, domain, o, attempts)
+			return nil, fmt.Errorf("%w for %s: probe lookup failed (%s) after %d attempt(s)", ErrWildcardInconclusive, domain, o, attempts)
 		}
-		add(recs)
-		return nil
+		return recs, nil
+	}
+	probe := func() error {
+		recs, err := lookup()
+		if err == nil {
+			add(recs)
+		}
+		return err
 	}
 
+	// The initial probes are independent, so they go out together: one
+	// round trip before the scan starts instead of one per probe (#464).
+	// They are combined in order, as if sent one after another.
+	type answer struct {
+		recs []Record
+		err  error
+	}
+	answers := make([]answer, probes)
+	var wg sync.WaitGroup
+	for i := range answers {
+		wg.Go(func() { answers[i].recs, answers[i].err = lookup() })
+	}
+	wg.Wait()
 	firstSize := -1
-	for i := 0; i < probes; i++ {
-		if err := probe(); err != nil {
-			return false, nil, err
+	for _, a := range answers {
+		if a.err != nil {
+			return false, nil, a.err
 		}
+		add(a.recs)
 		if firstSize < 0 {
 			firstSize = len(fp)
 		}

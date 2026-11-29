@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-29
+
 ### Added
 - Homebrew and Scoop installs: `brew tap TMHSDigital/subenum https://github.com/TMHSDigital/subenum && brew install TMHSDigital/subenum/subenum` on macOS and Linux (with the shell completions and the man page), and `scoop bucket add subenum https://github.com/TMHSDigital/subenum && scoop install subenum/subenum` on Windows. The formula and manifest live in this repository; the release job rewrites them from `checksums.txt` once each stable release is public, and CI installs both from the checkout on every push (#62).
 - `-sources certspotter` adds a second keyless Certificate Transparency source, SSLMate Cert Spotter's issuances API, for when crt.sh is down or overloaded. Its names are candidates and `-permute` seeds like `ct`'s, each still verified by a lookup; `-ct` does not fall back to it. The unauthenticated tier is a small hourly quota, so it reads at most 10 pages per target, does not retry a 429, and keeps the names read before a later page fails or the page limit as `truncated`; a `CERTSPOTTER_API_KEY` environment variable, when set, is sent as a Bearer token for a higher quota and never printed. `pkg/subenum` gains `CertSpotter()`, and `subenum mcp -sources` accepts `certspotter` (#416).
@@ -37,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `-tui` no longer drops `-exclude-file`: its patterns fill the Exclude field next to `-exclude`'s. The warning about flags the form has no field for (now `-sarif`, `-inconclusive`, `-show-records` and the like) is also shown on the form, where it used to flash on stderr just before the full-screen UI covered it (#418).
+
+### Security
+- TXT record values are stored with backslashes and non-printable bytes written as zone-file `\DDD` escapes, so the scanned zone's owner cannot put control bytes or terminal escapes into text, CSV, MCP or library output. CSV cells a spreadsheet would read as a formula get a leading quote, the Action's change summary puts record values in code spans, and the MCP scan tool says record values are data from the scanned zone.
+- A CNAME target with characters a host name cannot have is refused, with the error Go's own lookups give for such an answer, instead of reaching results and the terminal as it came.
+- A zone transfer keeps at most 100,000 names or 4 MiB of names, the same bound over all of `-axfr`'s name servers, and reports the transfer as cut; a hostile name server could otherwise make it hold far more memory than its stream size.
+- A symlink at the default resume state path (`subenum-resume.json` in the working directory, a path the user never named) is replaced by the state file instead of written through. A `-state` path the user gives is still followed, as `-o` is.
 
 ## [0.11.0] - 2026-11-18
 
@@ -474,7 +482,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS resolution with configurable timeout
 - Command-line flags for wordlist, concurrency, and timeout
 
-[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/TMHSDigital/subenum/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/TMHSDigital/subenum/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/TMHSDigital/subenum/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/TMHSDigital/subenum/compare/v0.8.0...v0.9.0

@@ -528,8 +528,7 @@ func (d *dispatcher) next() (job, bool) {
 		}
 		name, _ := d.nextFollowed()
 		d.admitted++
-		// At the depth limit: a target is tested, never expanded.
-		return job{domain: name, depth: max(d.maxDepth, 1), root: -1, followed: true}, true
+		return job{domain: name, depth: d.followedDepth(name), root: -1, followed: true}, true
 	}
 	for d.head < len(d.frontier) {
 		e := &d.frontier[d.head]
@@ -739,6 +738,30 @@ func (d *dispatcher) follow(names []string) {
 		d.follows = append(d.follows, name)
 		d.remaining++
 	}
+}
+
+// followedDepth is the depth a FollowRecords target is tested at. Most are
+// tested at the depth limit, so they are never expanded. One that is a
+// recursion candidate under a parent not found yet (a -recursive entry at
+// its natural depth, below the limit) gets that depth and is expanded like
+// that candidate: when the parent is found later, the candidate is dropped
+// as already tested, and its subtree would otherwise never be enumerated
+// (#481).
+func (d *dispatcher) followedDepth(name string) int {
+	limit := max(d.maxDepth, 1)
+	rel, ok := strings.CutSuffix(name, "."+d.cfg.Domain)
+	if !ok {
+		return limit
+	}
+	depth := strings.Count(rel, ".") + 1
+	if depth < 2 || depth >= limit {
+		return limit
+	}
+	label, _, _ := strings.Cut(rel, ".")
+	if _, ok := d.deepSet[label]; !ok {
+		return limit
+	}
+	return depth
 }
 
 // isCandidate reports whether the scan tests name anyway: as a wordlist

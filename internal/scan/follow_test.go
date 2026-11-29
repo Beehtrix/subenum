@@ -126,3 +126,62 @@ func TestRunFollowRecords(t *testing.T) {
 		t.Errorf("without FollowRecords found %v", got)
 	}
 }
+
+// TestDispatcherFollowedDepth covers #481: a followed target that is a
+// recursion candidate under a parent not found yet is tested at its natural
+// depth, so a find expands it; any other followed target stays at the depth
+// limit and is never expanded.
+func TestDispatcherFollowedDepth(t *testing.T) {
+	d := testDispatcher(Config{Entries: []string{"www", "dev", "app"}, Recursive: true, FollowRecords: true}, 3)
+	if j, _ := d.next(); j.domain != "www.example.com" {
+		t.Fatalf("first job %s", j.domain)
+	}
+	d.follow([]string{"app.dev.example.com", "lb.example.com", "zz.dev.example.com", "a.b.c.example.com"})
+	want := map[string]int{
+		"app.dev.example.com": 2, // app is an entry: a candidate under dev
+		"lb.example.com":      3, // depth 1, not under a parent
+		"zz.dev.example.com":  3, // zz is no entry: never a candidate
+		"a.b.c.example.com":   3, // deeper than the limit allows expanding
+	}
+	for range want {
+		j, _ := d.next()
+		if !j.followed || j.depth != want[j.domain] {
+			t.Errorf("followed job %+v, want depth %d", j, want[j.domain])
+		}
+	}
+}
+
+// TestRecursiveFollowExpandsEarlyTarget covers #481's repro: www's CNAME
+// points at app.dev before dev is found; app.dev's subtree is still
+// enumerated, whichever order the wordlist gives.
+func TestRecursiveFollowExpandsEarlyTarget(t *testing.T) {
+	zone := map[string][]dns.Record{
+		"www.example.com":        {{Type: "CNAME", Value: "app.dev.example.com"}},
+		"dev.example.com":        {{Type: "A", Value: "192.0.2.30"}},
+		"app.dev.example.com":    {{Type: "A", Value: "192.0.2.20"}},
+		"v1.app.dev.example.com": {{Type: "A", Value: "192.0.2.21"}},
+	}
+	for _, entries := range [][]string{{"www", "dev", "app", "v1"}, {"dev", "www", "app", "v1"}} {
+		cfg := Config{
+			Domain: "example.com", Entries: entries, Concurrency: 1, Timeout: time.Second, Attempts: 1,
+			Simulate: true, Types: []string{"A", "CNAME"}, Recursive: true, Depth: 3, FollowRecords: true,
+			resolveHook: func(_ context.Context, name string) ([]dns.Record, dns.Outcome) {
+				if r, ok := zone[name]; ok {
+					return r, dns.OutcomeFound
+				}
+				return nil, dns.OutcomeNXDomain
+			},
+		}
+		events := make(chan Event, 256)
+		go Run(context.Background(), cfg, events)
+		found := map[string]bool{}
+		for ev := range events {
+			if ev.Kind == EventResult {
+				found[ev.Result.Subdomain] = true
+			}
+		}
+		if !found["v1.app.dev.example.com"] || len(found) != len(zone) {
+			t.Errorf("wordlist %v: found %v, want all of %v", entries, slices.Sorted(maps.Keys(found)), slices.Sorted(maps.Keys(zone)))
+		}
+	}
+}

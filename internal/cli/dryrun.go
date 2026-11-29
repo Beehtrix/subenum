@@ -110,6 +110,15 @@ func (s *session) dryRun() int {
 		for _, e := range entries {
 			count(e)
 		}
+		if f.permuteOnly {
+			// No scan comes first, so the -seeds permutations are known now
+			// (#376); one too long for the target is skipped, as in the pass.
+			perms, tooLong, _ := candidates.Permutations(target, s.permWords, nil, candidates.RelativeSeeds(target, nil, s.seeds))
+			p.Skipped += tooLong
+			for _, e := range perms {
+				count(e)
+			}
+		}
 		if f.srv {
 			// The service names a scan adds after the entries (#419).
 			listed := map[string]bool{}
@@ -171,7 +180,7 @@ func (s *session) dryRun() int {
 	default:
 		s.printDryRun(plans, rateBy)
 	}
-	if notes := dryRunNotes(f, s.in.sources, s.deepWords); len(notes) > 0 {
+	if notes := dryRunNotes(f, s.in.sources, s.deepWords, s.permWords); len(notes) > 0 {
 		s.out.Info("Not included in the estimate: %s", strings.Join(notes, "; "))
 	}
 	if failed {
@@ -220,8 +229,9 @@ func dryRunDuration(seconds float64) string {
 }
 
 // dryRunNotes names the work a scan may add that a dry run cannot count
-// without sending queries. deep is the -recursive-w list, if any.
-func dryRunNotes(f cliFlags, sources []string, deep *wordlist.Prepared) []string {
+// without sending queries. deep is the -recursive-w list and permWords the
+// -permute-w words, if any.
+func dryRunNotes(f cliFlags, sources []string, deep *wordlist.Prepared, permWords []string) []string {
 	var notes []string
 	for _, src := range sources {
 		notes = append(notes, fmt.Sprintf("%s names (fetched at scan time)", passive.Labels[src]))
@@ -232,8 +242,8 @@ func dryRunNotes(f cliFlags, sources []string, deep *wordlist.Prepared) []string
 	if f.nsecWalk {
 		notes = append(notes, "-nsec-walk names (a walk of a plain-NSEC zone at scan time, one query per name)")
 	}
-	if f.permute || f.seedsFile != "" {
-		notes = append(notes, fmt.Sprintf("the -permute pass (built from what the scan finds: up to %d candidates per name, at most %d per target)", permute.PerSeed, candidates.MaxPermutations))
+	if (f.permute || f.seedsFile != "") && !f.permuteOnly {
+		notes = append(notes, fmt.Sprintf("the -permute pass (built from what the scan finds: up to %d candidates per name, at most %d per target)", permute.PerSeedFor(permWords), candidates.MaxPermutations))
 	}
 	if f.recursive && f.depth > 1 {
 		// What each found name costs is known; how many are found is not.

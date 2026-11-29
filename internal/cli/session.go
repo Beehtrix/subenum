@@ -45,6 +45,7 @@ type session struct {
 	targets     []string
 	words       *wordlist.Prepared
 	deepWords   *wordlist.Prepared  // -recursive-w; nil means words (#403)
+	permWords   []string            // -permute-w words; nil means the built-in list (#376)
 	seeds       map[string]struct{} // -seeds names
 
 	out     *output.Writer // stdout: every result, or under -diff the changes
@@ -443,7 +444,7 @@ func (s *session) loadInputs() bool {
 	f, out := s.f, s.out
 	// The wordlist is read once (stdin can only be read once) and normalized
 	// per target, since the name-length limit depends on the domain.
-	if len(f.wordlists.paths) == 0 && f.hostsFile == "" {
+	if len(f.wordlists.paths) == 0 && f.hostsFile == "" && !f.permuteOnly {
 		out.Info("No -w given: using the %s. Pass -w for a larger or target-specific list.", defaultWordlistName(f))
 	}
 	s.settings = effectiveSettings(s.fs)
@@ -476,7 +477,15 @@ func (s *session) loadInputs() bool {
 			return false
 		}
 	}
-	if probe, _, _ := s.words.For(""); len(probe) == 0 {
+	if s.permWords, err = preparePermuteWords(f, &s.in); err != nil {
+		out.Error("reading -permute-w file: %v", err)
+		return false
+	}
+	if s.permWords != nil && len(s.permWords) == 0 {
+		out.Error("-permute-w %s has no valid entries", f.permuteWords.describe())
+		return false
+	}
+	if probe, _, _ := s.words.For(""); len(probe) == 0 && !f.permuteOnly {
 		if f.hostsFile != "" {
 			out.Error("-hosts %s has no valid host names", f.hostsFile)
 		} else {
@@ -744,13 +753,13 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	if skipped > 0 {
 		out.Info("Skipped %d invalid wordlist entries (not valid DNS labels, or name longer than 253 characters)", skipped)
 	}
-	if s.f.verbose {
+	if s.f.verbose && !s.f.permuteOnly {
 		out.Info("Total wordlist entries: %d", len(entries))
 		if duplicates > 0 {
 			out.Info("Removed %d duplicate wordlist entries", duplicates)
 		}
 	}
-	if len(entries) == 0 {
+	if len(entries) == 0 && !s.f.permuteOnly {
 		reason := "no valid wordlist entries"
 		if s.f.hostsFile != "" {
 			reason = "no -hosts names under this target"
@@ -836,10 +845,10 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 		if saved.Done {
 			out.Info("%s was finished before the run stopped; %d results restored", target, len(saved.Results))
 			// The report keeps what the finished run found (#315).
-			res := targetResult{done: true, final: mainSaved.event(), sources: sourceInfo, axfr: axfrInfo, foundBy: s.foundBy}
+			res := targetResult{done: true, final: mainSaved.event(), sources: sourceInfo, axfr: axfrInfo, foundBy: s.foundBy, permuteOnly: s.f.permuteOnly}
 			if s.f.permute {
 				res.permutation = finishedPermutation(permuteInput{target: target, entries: entries, extra: extra, found: s.targetResults.mainPassNames(),
-					seeds: seeds, prev: saved.Permute, restoredHits: restoredHits})
+					seeds: seeds, words: s.permWords, prev: saved.Permute, restoredHits: restoredHits})
 			}
 			s.results[i] = res
 			s.runs[i] = s.targetResults
@@ -847,9 +856,12 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 			s.status[i] = report.StatusOK
 			return true
 		}
-		if saved.MainDone {
+		switch {
+		case s.f.permuteOnly:
+			out.Info("Resuming the -permute-only pass for %s (%d results restored)", target, len(saved.Results))
+		case saved.MainDone:
 			out.Info("%s finished its main pass before the run stopped; %d results restored", target, len(saved.Results))
-		} else {
+		default:
 			pass.resumeFrom, pass.resumeNames = saved.RootDone, s.targetResults.mainPassNames()
 			if s.f.followRecs {
 				pass.resumeFollow = recordTargets(s.targetResults.results())
@@ -858,25 +870,34 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 		}
 	}
 	var res targetResult
-	if saved != nil && saved.MainDone {
+	switch {
+	case saved != nil && saved.MainDone:
 		// Scanning it again would re-expand every saved parent under
 		// -recursive, and a name it found anew would change the permutation
 		// candidates the saved position indexes (#358).
 		res = targetResult{done: true, final: mainSaved.event()}
-	} else {
+	case s.f.permuteOnly:
+		// -permute-only has no main pass: the -seeds permutations are the
+		// run's only candidates (#376).
+		res = targetResult{done: true, final: scan.Event{Kind: scan.EventDone}}
+	default:
 		res = s.mainPass(ctx, pass, mainSaved)
 	}
+	res.permuteOnly = s.f.permuteOnly
 	// -permute: a second pass over permutations of what was found (#72),
 	// skipped after an interrupt, a resolver abort or a spent time budget. Its seeds are the
 	// main pass's names only, so a resumed pass rebuilds the same
 	// candidate list, and it resumes from its own position (#107).
 	if s.f.permute && res.done && !res.unfinished() && s.signalCode.Load() == 0 {
-		p := permuteInput{target: target, entries: entries, extra: extra, found: s.targetResults.mainPassNames(), seeds: seeds, restoredHits: restoredHits}
+		p := permuteInput{target: target, entries: entries, extra: extra, found: s.targetResults.mainPassNames(), seeds: seeds, words: s.permWords, restoredHits: restoredHits}
 		if saved != nil {
 			p.prev = saved.Permute
 		}
 		s.refound = refoundCount{}
 		res.permutation = runPermutationPass(ctx, s, p)
+		if res.permutation == nil && s.f.permuteOnly {
+			out.Info("Permutation pass for %s: no -seeds names under it; nothing to scan", target)
+		}
 		if p := res.permutation; p != nil && s.refound.names > 0 {
 			p.found -= int(s.refound.names)
 			if p.pass.done {

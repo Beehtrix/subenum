@@ -25,6 +25,7 @@ type permuteInput struct {
 	extra        []string            // the names the sources added, not permuted again either (#365)
 	found        []string            // the main pass's names
 	seeds        map[string]struct{} // -seeds names, and -ct names under target
+	words        []string            // -permute-w words; nil means the built-in list (#376)
 	prev         *resumePass         // the pass's state from an interrupted run, if it had started
 	restoredHits int                 // permutation results that run already found
 }
@@ -82,7 +83,7 @@ func finishedPermutation(p permuteInput) *permutationResult {
 	if len(rel) == 0 {
 		return nil
 	}
-	perms, _, _ := candidates.Permutations(p.target, p.entries, rel, p.extra)
+	perms, _, _ := candidates.Permutations(p.target, p.words, p.entries, rel, p.extra)
 	res := &permutationResult{seeds: len(rel), candidates: len(perms), found: p.restoredHits}
 	if p.prev != nil {
 		res.pass = targetResult{done: true, final: p.prev.event()}
@@ -104,7 +105,7 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 	if len(rel) == 0 {
 		return nil
 	}
-	perms, tooLong, capped := candidates.Permutations(target, p.entries, rel, p.extra)
+	perms, tooLong, capped := candidates.Permutations(target, p.words, p.entries, rel, p.extra)
 	res := &permutationResult{seeds: len(rel), candidates: len(perms), found: p.restoredHits}
 	if len(perms) == 0 {
 		return res

@@ -266,6 +266,8 @@ This table describes `main`, which can be ahead of the latest release: a release
 | `-axfr` | `false` | Try a zone transfer (AXFR) from each of the target's name servers first; names it gives become candidates and `-permute` seeds. Also reports a zone that DNSSEC NSEC lets anyone walk |
 | `-permute` | `false` | After each scan, scan permutations of discovered names (`api` → `api-dev`, `dev-api`, `dev.api`, `api2`, ...) |
 | `-seeds <file>` | n/a | Results file (any `-format`) whose names also seed `-permute`; implies `-permute` |
+| `-permute-only` | `false` | Skip the wordlist scan and run only the `-permute` pass over the `-seeds` names; needs `-seeds`. Cannot be used with `-w`, `-hosts`, `-recursive`, `-recursive-w` or the flags that add candidates (`-ct`, `-sources`, `-axfr`, `-nsec-walk`, `-srv`, `-follow-records`) |
+| `-permute-w <file>` | the built-in list | Words `-permute` combines with each seed name, one per line (`#` comments; `-` reads stdin), instead of its 30 built-in environment and role words; repeatable |
 | `-recursive` | `false` | Recursively enumerate subdomains of discovered subdomains |
 | `-depth <n>` | `1` | Max recursion depth when `-recursive` is set (1 = no recursion) |
 | `-srv` | `false` | Also look up a built-in list of about 50 service names (`_sip._tcp`, `_autodiscover._tcp`, `_ldap._tcp`, ...) under each target, which host-name wordlists never hold; needs `SRV` in `-type`. Their `sources` is `srv`, and a service whose target host does not exist is a `dangling-srv` takeover candidate |
@@ -337,7 +339,7 @@ Settings you repeat on every run can live in a config file or the environment. P
 { "dns-server": "1.1.1.1:53", "rate": 200, "t": 50, "r": "/home/me/resolvers.txt" }
 ```
 
-- The config file is `config.json` in your user config directory (`~/.config/subenum/` on Linux, `~/Library/Application Support/subenum/` on macOS, `%AppData%\subenum\` on Windows), or the path in `SUBENUM_CONFIG`. Keys are flag names; values are strings, numbers or booleans, and `exclude`, `type` and `sources` also take a list of strings. The repeatable `w` and `o` take a list too, one file per entry (`"o": ["names.txt", "jsonl:results.jsonl"]`); a string for them, in the config file or in `SUBENUM_W`/`SUBENUM_O`, is a comma-separated list, so name a file whose path has a comma in a list entry or on the command line.
+- The config file is `config.json` in your user config directory (`~/.config/subenum/` on Linux, `~/Library/Application Support/subenum/` on macOS, `%AppData%\subenum\` on Windows), or the path in `SUBENUM_CONFIG`. Keys are flag names; values are strings, numbers or booleans, and `exclude`, `type` and `sources` also take a list of strings. The repeatable `w`, `o`, `recursive-w` and `permute-w` take a list too, one file per entry (`"o": ["names.txt", "jsonl:results.jsonl"]`); a string for them, in the config file or in `SUBENUM_W`, `SUBENUM_O`, `SUBENUM_RECURSIVE_W` or `SUBENUM_PERMUTE_W`, is a comma-separated list, so name a file whose path has a comma in a list entry or on the command line.
 - Each flag also reads `SUBENUM_<FLAG>`, upper-cased with dashes as underscores: `SUBENUM_DNS_SERVER`, `SUBENUM_RATE`, `SUBENUM_T`. Mode flags (`tui`, `version`, `print-config`, `dry-run`, `resume`) are command-line only.
 - The TUI (`-tui`) starts its form from these values too, and from flags and the domain given with `-tui` on the command line, over the values it remembers from its last session.
 - `subenum -print-config` shows every effective setting and where it came from (`flag`, `env`, `config` or `default`). It, `-h` and `-version` still work when a value is bad, so you can find it; a scan refuses to start and names every bad value.
@@ -525,10 +527,16 @@ The transfers and the probe go straight to the target's name servers, not throug
 
 ### Permutations: a second pass
 
-Once `api.example.com` and `dev.example.com` exist, the next names most likely to exist are `api-dev`, `dev-api`, `dev.api` and `api2`. `-permute` runs a second scan per target over permutations of the names the first pass found: built-in environment and role words (`dev`, `staging`, `prod`, `qa`, `internal`, `v1`, ...) joined with `-` on either side or as a new level, plus number increments (`api2` -> `api1`, `api3`, `api4`). `-seeds results.jsonl` adds names from an earlier run (any format) and implies `-permute`.
+Once `api.example.com` and `dev.example.com` exist, the next names most likely to exist are `api-dev`, `dev-api`, `dev.api` and `api2`. `-permute` runs a second scan per target over permutations of the names the first pass found: built-in environment and role words (`dev`, `staging`, `prod`, `qa`, `internal`, `v1`, ...) joined with `-` on either side or as a new level, plus number increments (`api2` -> `api1`, `api3`, `api4`). `-seeds results.jsonl` adds names from an earlier run (any format) and implies `-permute`. `-permute-w words.txt` replaces the built-in words with your own, such as an organisation's region, cluster or product names (`eu1`, `k8s`, `payments`).
 
 ```bash
 subenum -permute -format jsonl -o results.jsonl example.com
+```
+
+`-permute-only` skips the wordlist scan and runs only the pass, over the `-seeds` names: earlier results in, their variants out, without scanning the target's wordlist again. Its candidates are known before any query, so `-dry-run` counts them.
+
+```bash
+subenum -permute-only -seeds results.jsonl -permute-w words.txt -o variants.jsonl example.com
 ```
 
 <details>
@@ -536,7 +544,7 @@ subenum -permute -format jsonl -o results.jsonl example.com
 
 <br>
 
-The pass is a normal scan with the same preflight, wildcard filtering, `-rate`, `-max-queries` and `-exclude`; candidates already in the wordlist, and any whose full name would pass 253 characters, are skipped. Each seed name gives up to 93 candidates, and a target's pass builds at most 1,000,000 (taking the seeds in sorted order, with a note when it stops there), so tens of thousands of `-ct` names cannot build millions before `-max-queries` applies. It is one level deep even under `-recursive`, so a permutation hit is reported but not expanded further. Its hits carry `"permutation": true` in JSON/JSONL, and the run-quality report shows the seeds, candidates, hits, `processed` and `queries_sent` of the pass per target. The target's `queries_sent` includes the pass, and its `verdict` is the worse of the two passes'; when it is the permutation pass's, the `reason` starts with `permutation pass:`.
+The pass is a normal scan with the same preflight, wildcard filtering, `-rate`, `-max-queries` and `-exclude`; candidates already in the wordlist, and any whose full name would pass 253 characters, are skipped. Each seed name gives up to 93 candidates with the built-in words (three per `-permute-w` word, plus three numbered variants, with your own), and a target's pass builds at most 1,000,000 (taking the seeds in sorted order, with a note when it stops there), so tens of thousands of `-ct` names cannot build millions before `-max-queries` applies. It is one level deep even under `-recursive`, so a permutation hit is reported but not expanded further. Its hits carry `"permutation": true` in JSON/JSONL, and the run-quality report shows the seeds, candidates, hits, `processed` and `queries_sent` of the pass per target. The target's `queries_sent` includes the pass, and its `verdict` is the worse of the two passes'; when it is the permutation pass's, the `reason` starts with `permutation pass:`.
 
 </details>
 

@@ -13,6 +13,8 @@ flags:
   - srv
   - nsec-walk
   - ptr
+  - permute-only
+  - permute-w
 # new values of a flag that is itself released, as flag=VALUE (#306)
 values:
   - type=SRV

@@ -162,13 +162,15 @@ type cliFlags struct {
 	// the takeover-prone provider list (#219).
 	providersFile string
 	providersOnly bool
-	resolvers     string // -r: file of resolver addresses for a pool
-	ratePerRes    int    // -rate-per-resolver: per-member cap for the -r pool (#196)
-	diff          string // -diff: previous results file to compare against
-	diffRecords   bool   // -diff-records: also report names whose records changed (#189)
-	stateFile     string // where an interrupted run saves its resume state
-	permute       bool   // -permute: second pass over permutations of found names
-	seedsFile     string // -seeds: extra permutation seeds (any results format)
+	resolvers     string        // -r: file of resolver addresses for a pool
+	ratePerRes    int           // -rate-per-resolver: per-member cap for the -r pool (#196)
+	diff          string        // -diff: previous results file to compare against
+	diffRecords   bool          // -diff-records: also report names whose records changed (#189)
+	stateFile     string        // where an interrupted run saves its resume state
+	permute       bool          // -permute: second pass over permutations of found names
+	seedsFile     string        // -seeds: extra permutation seeds (any results format)
+	permuteOnly   bool          // -permute-only: no main pass, only the -seeds permutations (#376)
+	permuteWords  wordlistPaths // -permute-w: the words -permute combines with each seed (#376)
 }
 
 // runtimeInputs is what a run derives from its flags and environment: the
@@ -274,6 +276,8 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.StringVar(&f.sources, "sources", "", "Comma-separated keyless passive sources whose names become candidates and -permute seeds: ct (Certificate Transparency, crt.sh), wayback (Wayback Machine), certspotter (Certificate Transparency, SSLMate Cert Spotter; up to 10 pages, set CERTSPOTTER_API_KEY for a higher quota); one HTTPS request per source and target")
 	fs.BoolVar(&f.ct, "ct", false, "Add names from Certificate Transparency logs (crt.sh, one HTTPS request per target, no API key) as candidates and -permute seeds")
 	fs.StringVar(&f.seedsFile, "seeds", "", "Results file (any -format) whose names also seed -permute; implies -permute")
+	fs.BoolVar(&f.permuteOnly, "permute-only", false, "Skip the wordlist scan and run only the -permute pass over the -seeds names; needs -seeds, and cannot be used with -w, -hosts, -recursive, -recursive-w or the flags that add candidates (-ct, -sources, -axfr, -nsec-walk, -srv, -follow-records)")
+	fs.Var(&f.permuteWords, "permute-w", "Path to a `file` (- for stdin) of the words -permute combines with each seed name, one per line, instead of the built-in list; repeat to combine several")
 	fs.StringVar(&f.stateFile, "state", defaultStateFile, "Where a run that was interrupted, ran out of -max-duration or was aborted saves its state for -resume")
 	fs.String("resume", "", "Resume a run that was interrupted, ran out of -max-duration or was aborted, from its state file (no other arguments but the pacing flags -rate, -rate-per-resolver, -t, -timeout, -attempts, -auto-rate, -no-abort and -max-duration)")
 	fs.StringVar(&f.diff, "diff", "", "Previous results file (any -format); report only names added or removed since then, and exit 4 when there are changes")
@@ -340,6 +344,19 @@ func validateArgs(f cliFlags, positionals []string, fs *flag.FlagSet, out *outpu
 		out.Error("-recursive-w needs -recursive: it names the labels tried under each name found")
 		return false
 	}
+	if n := countStdin(f.permuteWords.paths); n > 1 {
+		out.Error("-permute-w - is given %d times; standard input can only be read once", n)
+		return false
+	}
+	// As for -recursive-w, a config-file or SUBENUM_* value is a default for
+	// permute runs, so only a command-line -permute-w needs a permute pass.
+	if len(f.permuteWords.paths) > 0 && !f.permuteWords.replace && !f.permute && f.seedsFile == "" && !f.permuteOnly {
+		out.Error("-permute-w needs -permute (or -seeds): it names the words combined with each name found")
+		return false
+	}
+	if f.permuteOnly && !validPermuteOnly(f, out) {
+		return false
+	}
 	if readers := stdinReaders(f); len(readers) > 1 {
 		out.Error("%s cannot all read standard input (-); it can only be read once, so give all but one a file", strings.Join(readers, ", "))
 		return false
@@ -361,6 +378,39 @@ func validateArgs(f cliFlags, positionals []string, fs *flag.FlagSet, out *outpu
 	return true
 }
 
+// validPermuteOnly checks -permute-only (#376): the -seeds names are its only
+// input, so it refuses every flag that adds candidates to the main pass it
+// skips. A -w or -recursive-w from the config file or SUBENUM_* is a default
+// it ignores, as -hosts does.
+func validPermuteOnly(f cliFlags, out *output.Writer) bool {
+	if f.seedsFile == "" {
+		out.Error("-permute-only needs -seeds <file>: the names it permutes come only from that file")
+		return false
+	}
+	for _, c := range []struct {
+		name string
+		set  bool
+	}{
+		{"-w", f.wordlists.chosen && !f.wordlists.replace},
+		{"-hosts", f.hostsFile != ""},
+		{"-recursive", f.recursive},
+		{"-recursive-w", len(f.deepWords.paths) > 0 && !f.deepWords.replace},
+		{"-ct", f.ct},
+		{"-sources", f.sources != ""},
+		{"-axfr", f.axfr},
+		{"-nsec-walk", f.nsecWalk},
+		{"-srv", f.srv},
+		{"-follow-records", f.followRecs},
+		{"-tui", f.tui},
+	} {
+		if c.set {
+			out.Error("-permute-only cannot be used with %s: it skips the wordlist scan and permutes only the -seeds names", c.name)
+			return false
+		}
+	}
+	return true
+}
+
 // stdinReaders names the flags set to "-", standard input.
 func stdinReaders(f cliFlags) []string {
 	var names []string
@@ -369,6 +419,9 @@ func stdinReaders(f cliFlags) []string {
 	}
 	if f.deepWords.readsStdin() {
 		names = append(names, "-recursive-w")
+	}
+	if f.permuteWords.readsStdin() {
+		names = append(names, "-permute-w")
 	}
 	for _, c := range []struct{ name, path string }{
 		{"-hosts", f.hostsFile},
@@ -944,6 +997,7 @@ type targetResult struct {
 	sources       []targetSource // -ct and -sources names, kept for the report and resume state
 	axfr          targetAXFR     // -axfr zone transfer, kept for the report and resume state
 	foundBy       map[string]int // results per source that proposed them, for the report (#273)
+	permuteOnly   bool           // -permute-only: no main pass ran, the -permute pass is the scan (#376)
 }
 
 // unfinished reports whether the pass stopped with candidates untested, on

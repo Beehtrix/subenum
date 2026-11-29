@@ -46,6 +46,12 @@ func targetSummary(domain string, status report.Status, res targetResult) output
 			pass.Final = &p.pass.final
 		}
 		report.Permutation(&t, pass, status == report.StatusInterrupted, scan.FlagName)
+		if res.permuteOnly && pass.Final != nil {
+			// With no main pass, the pass is the target's whole scan, so its
+			// verdict and reason are the target's even when they tie (#376).
+			verdict, reason := pass.Final.Stats.Verdict(status == report.StatusInterrupted)
+			t.Verdict, t.Reason = verdict, report.PermutationReason+scan.Render(reason, scan.FlagName)
+		}
 	}
 	if p := res.ptr; p != nil {
 		ptrSummary(&t, p, status == report.StatusInterrupted)

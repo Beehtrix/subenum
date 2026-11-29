@@ -86,6 +86,11 @@ func (w *wordlistPaths) describe() string { return strings.Join(w.paths, ", ") }
 // multi-million-line list are never all held at once (#248).
 func prepareWordlist(f cliFlags, in *runtimeInputs) (*wordlist.Prepared, error) {
 	pr := wordlist.NewPreparer()
+	if f.permuteOnly {
+		// No main pass, so no wordlist: the -seeds permutations are the
+		// only candidates (#376).
+		return pr.Prepared(), nil
+	}
 	if f.hostsFile != "" {
 		// Full host names, kept to the targets by the caller (#351).
 		var err error
@@ -143,6 +148,22 @@ func prepareDeepWordlist(f cliFlags, in *runtimeInputs) (*wordlist.Prepared, err
 		return nil, nil
 	}
 	return prepareFiles(f.deepWords.paths, in)
+}
+
+// preparePermuteWords reads the -permute-w files, the words -permute
+// combines with each seed name instead of the built-in list (#376). Nil
+// when the run has none, or runs no permute pass.
+func preparePermuteWords(f cliFlags, in *runtimeInputs) ([]string, error) {
+	if len(f.permuteWords.paths) == 0 || (!f.permute && f.seedsFile == "" && !f.permuteOnly) {
+		return nil, nil
+	}
+	pr, err := prepareFiles(f.permuteWords.paths, in)
+	if err != nil {
+		return nil, err
+	}
+	// Empty but not nil when no line is valid, so the caller can say so.
+	words, _, _ := pr.For("")
+	return append([]string{}, words...), nil
 }
 
 // srvNames returns -srv's built-in service names (#419).

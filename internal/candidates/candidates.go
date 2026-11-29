@@ -197,13 +197,17 @@ func RelativeSeeds(target string, found []string, seeds map[string]struct{}) []s
 // it, and only the survivors are copied out, so no second or third copy of
 // the list is held (#400). At most MaxPermutations are built; capped reports
 // that the seeds gave more. more are further entry lists, such as the
-// names the sources added (Set.Lists).
-func Permutations(target string, entries, rel []string, more ...[]string) (candidates []string, tooLong int, capped bool) {
+// names the sources added (Set.Lists). words are combined with each seed
+// label; nil means the built-in permute.Words (-permute-w, #376).
+func Permutations(target string, words, entries, rel []string, more ...[]string) (candidates []string, tooLong int, capped bool) {
+	if words == nil {
+		words = permute.Words
+	}
 	skip := make(map[string]bool, len(rel))
 	for _, s := range rel {
 		skip[s] = true
 	}
-	set, capped := permute.GenerateSet(rel, permute.Words, skip, MaxPermutations)
+	set, capped := permute.GenerateSet(rel, words, skip, MaxPermutations)
 	for _, list := range append([][]string{entries}, more...) {
 		for _, e := range list {
 			if len(set) == 0 {

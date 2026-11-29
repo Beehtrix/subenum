@@ -24,6 +24,15 @@ var Words = []string{
 // each of Words, and three numbered variants.
 var PerSeed = 3*len(Words) + 3
 
+// PerSeedFor is PerSeed for a custom word list (-permute-w, #376); nil
+// means Words.
+func PerSeedFor(words []string) int {
+	if words == nil {
+		return PerSeed
+	}
+	return 3*len(words) + 3
+}
+
 // Generate returns permutation prefixes (relative to the apex, like wordlist
 // entries) for the seed names. A seed is a name relative to the apex:
 // "api" for api.example.com, "api.us" for api.us.example.com; its leftmost

@@ -286,8 +286,8 @@ runs:
 
         verdict=$(jq -r .verdict "$out/run.json")
         reason=$(jq -r .reason "$out/run.json")
-        # -permute hits are counted apart from the main pass.
-        found=$(jq '[.targets[] | (.found // 0) + (.permutation.found // 0)] | add // 0' "$out/run.json")
+        # -permute and -ptr hits are counted apart from the main pass.
+        found=$(jq '[.targets[] | (.found // 0) + (.permutation.found // 0) + (.ptr_found // 0)] | add // 0' "$out/run.json")
         added=$(jq '.diff.added // 0' "$out/run.json")
         removed=$(jq '.diff.removed // 0' "$out/run.json")
         changed=$(jq '.diff.changed // 0' "$out/run.json")

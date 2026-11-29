@@ -36,6 +36,10 @@ func Permutation(t *output.TargetSummary, p PermutationPass, interrupted bool, n
 		t.Permutation.Verdict = verdict
 		t.Permutation.Processed, t.Permutation.QueriesSent = final.Processed, final.Stats.QueriesSent
 		t.QueriesSent += final.Stats.QueriesSent
+		// Its takeover hints and internal addresses are results like the
+		// main pass's, and takeover_candidates counts every result (#458).
+		t.Takeover += final.Stats.Takeover
+		t.Internal += final.Stats.Internal
 		if scan.VerdictRank(verdict) > scan.VerdictRank(t.Verdict) {
 			t.Verdict, t.Reason = verdict, PermutationReason+scan.Render(reason, name)
 		}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/report"
 	"github.com/TMHSDigital/subenum/internal/scan"
@@ -122,5 +123,28 @@ func TestTargetSummaryPermutationVerdict(t *testing.T) {
 				t.Errorf("run = %q (%s), %d queries; target = %q (%s), %d", sum.Verdict, sum.Reason, sum.QueriesSent, got.Verdict, got.Reason, c.queries)
 			}
 		})
+	}
+}
+
+// TestTargetSummaryCountsEveryPass is #458: takeover hints and internal
+// addresses the -permute and -ptr passes found count toward the target's
+// totals, as they do in its results, and the report's Found column includes
+// the -ptr hits.
+func TestTargetSummaryCountsEveryPass(t *testing.T) {
+	done := func(st scan.Stats) targetResult {
+		n := st.Sum()
+		return targetResult{done: true, final: scan.Event{Kind: scan.EventDone, Stats: st, Processed: n, Total: n, Found: st.Found}}
+	}
+	res := done(scan.Stats{Found: 1, NXDomain: 9, Takeover: 1, Internal: 1})
+	res.permutation = &permutationResult{seeds: 1, candidates: 10, found: 2, pass: done(scan.Stats{Found: 2, NXDomain: 8, Takeover: 2, Internal: 3})}
+	res.ptr = &ptrResult{addresses: 2, candidates: 4, pass: done(scan.Stats{Found: 3, NXDomain: 1, Takeover: 4, Internal: 5})}
+	res.foundBy = map[string]int{candidates.PTR: 3}
+	got := targetSummary("a.example", report.StatusOK, res)
+	if got.Takeover != 7 || got.Internal != 9 {
+		t.Errorf("takeover_candidates %d, internal_addresses %d; want 7 and 9 from all three passes", got.Takeover, got.Internal)
+	}
+	md := markdownReport(output.Summary{Targets: []output.TargetSummary{got}}, nil, nil, false, 10)
+	if !strings.Contains(md, "| a.example | complete | 6 |") {
+		t.Errorf("want Found 6 (1 main + 2 permutation + 3 PTR):\n%s", md)
 	}
 }

@@ -138,9 +138,10 @@ func markdownReport(s output.Summary, results, changes []reportEntry, withChange
 	p("|---|---|---|---|---|---|")
 	var takeovers int64
 	for _, t := range s.Targets {
-		found := t.Found
+		// -permute and -ptr hits are counted apart from the main pass (#458).
+		found := t.Found + int64(t.PTRFound)
 		if t.Permutation != nil {
-			found += int64(t.Permutation.Found) // counted apart from the main pass
+			found += int64(t.Permutation.Found)
 		}
 		takeovers += t.Takeover
 		p("| %s | %s | %d | %d | %d | %d |", mdCell(t.Domain), mdCell(t.Verdict), found, t.QueriesSent, t.Takeover, t.Internal)

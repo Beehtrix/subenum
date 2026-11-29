@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A bare-IP `-dns-server` (`1.1.1.1`, from the flag, the config file or `SUBENUM_DNS_SERVER`) now works for `-axfr`, `-nsec-walk` and the `-dry-run` preflight too; they failed with "missing port in address" while the scan itself worked. The value is normalized to `host:53` once, when the flags are parsed (#459).
 - `-max-duration` is kept under a low `-rate`: workers waiting for a rate slot when the budget ran out still sent their queries afterwards, so a 2 s budget at `-rate 5` ran about 43 s. No slot is handed out past the deadline now, a name's queries are sent all together or not at all, and names that never got a slot are counted as skipped and stay resumable (#460).
 - With `-dL` and `-rate`, the next target's `-axfr` zone transfer and `-nsec-walk` no longer run beside the current target's scan, where their queries came on top of `-rate`; only its passive sources are fetched ahead, and the transfer and walk run when that target starts. Without `-rate` nothing changes (#461).
+- Takeover candidates and internal addresses found by the `-permute` and `-ptr` passes now count in `takeover_candidates` and `internal_addresses` (in `-stats`, `subenum report` and the Action's `takeovers` and `internal` outputs), as they already did in the results; under `-permute-only` they were always 0. The Action's `found` output and the report's Found column also include `ptr_found` (#458).
 
 ## [0.12.0] - 2026-11-29
 

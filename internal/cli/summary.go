@@ -73,6 +73,10 @@ func ptrSummary(t *output.TargetSummary, p *ptrResult, interrupted bool) {
 	case p.pass.done:
 		final := p.pass.final
 		t.QueriesSent += final.Stats.QueriesSent
+		// Its results count toward the target's takeover and internal
+		// totals like the main pass's (#458).
+		t.Takeover += final.Stats.Takeover
+		t.Internal += final.Stats.Internal
 		if verdict, reason := final.Stats.Verdict(interrupted); scan.VerdictRank(verdict) > scan.VerdictRank(t.Verdict) {
 			t.Verdict, t.Reason = verdict, ptrReason+scan.Render(reason, scan.FlagName)
 		}

@@ -242,3 +242,42 @@ func TestDelegationUnresolvedNameServers(t *testing.T) {
 		t.Errorf("checks %d, zone queries %d; want 0 and 0", p.checks.Load(), zone.Queries())
 	}
 }
+
+// TestDelegationSkipsDeadEndpoints covers #483: a name server address that
+// fails two checks in a row is not asked again, and when every one has, the
+// checks stop with one notice instead of a timeout per SERVFAIL name.
+func TestDelegationSkipsDeadEndpoints(t *testing.T) {
+	zone := delegationZone(t, false)
+	resolver := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.NXDomain })
+	cfg := zoneLookupConfig(resolver, zone)
+	cfg.Timeout = 300 * time.Millisecond
+	p := &parentZone{cfg: cfg}
+	_, port, _ := net.SplitHostPort(zone.Addr)
+	dead := net.JoinHostPort("127.0.0.2", port) // nothing answers there
+	p.once.Do(func() {})
+	p.endpoints = []string{dead, zone.Addr}
+	var notices []string
+	notice := func(m string) { notices = append(notices, m) }
+	for i := range 4 {
+		if r := p.delegation(context.Background(), "old.example.com", notice); len(r) != 1 {
+			t.Fatalf("check %d: records %v, want the answering server's", i, r)
+		}
+	}
+	if !p.alive(zone.Addr) || p.alive(dead) {
+		t.Errorf("alive: answering %v, dead %v; want true and false", p.alive(zone.Addr), p.alive(dead))
+	}
+
+	// Every endpoint dead: no check, and one notice.
+	q := &parentZone{cfg: cfg}
+	q.once.Do(func() {})
+	q.endpoints = []string{dead}
+	for range 4 {
+		_ = q.delegation(context.Background(), "old.example.com", notice)
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], "stopped answering delegation checks") {
+		t.Errorf("notices %q, want one saying the name servers stopped answering", notices)
+	}
+	if q.checks.Load() != endpointMaxFails {
+		t.Errorf("checks %d, want %d before the dead endpoint is given up", q.checks.Load(), endpointMaxFails)
+	}
+}

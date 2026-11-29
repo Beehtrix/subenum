@@ -148,3 +148,19 @@ func TestTargetSummaryCountsEveryPass(t *testing.T) {
 		t.Errorf("want Found 6 (1 main + 2 permutation + 3 PTR):\n%s", md)
 	}
 }
+
+// TestTargetSummaryFailedPTRPass covers #466: a -ptr pass with names to test
+// that never finished makes the target degraded, with a reason naming the
+// pass and why; an expired one names -max-duration.
+func TestTargetSummaryFailedPTRPass(t *testing.T) {
+	st := scan.Stats{Found: 1, NXDomain: 9}
+	res := targetResult{done: true, final: scan.Event{Kind: scan.EventDone, Stats: st, Processed: 10, Total: 10, Found: 1}}
+	res.ptr = &ptrResult{addresses: 2, candidates: 3, pass: targetResult{err: "preflight failed"}}
+	if got := targetSummary("a.example", report.StatusOK, res); got.Verdict != scan.VerdictDegraded || got.Reason != "PTR pass: preflight failed" {
+		t.Errorf("failed pass: verdict %q (%s), want degraded with the PTR reason", got.Verdict, got.Reason)
+	}
+	res.ptr = &ptrResult{addresses: 1, expired: true}
+	if got := targetSummary("a.example", report.StatusOK, res); got.Verdict != scan.VerdictDegraded || !strings.Contains(got.Reason, "-max-duration") {
+		t.Errorf("expired pass: verdict %q (%s), want degraded naming -max-duration", got.Verdict, got.Reason)
+	}
+}

@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 
@@ -195,5 +197,114 @@ func TestPTRAddresses(t *testing.T) {
 	want := []string{"192.0.2.3", "192.0.2.20", "2001:db8::1"}
 	if !slices.Equal(got, want) {
 		t.Errorf("ptrAddresses = %v, want %v (unique, public, sorted, no fingerprint)", got, want)
+	}
+}
+
+// ptrTrioZone answers example.com whose trio name has three public
+// addresses, each with a PTR record naming a host under the target. With
+// ptrDelay set, PTR answers wait that long; with nxPTR set, every PTR is
+// NXDOMAIN. It counts PTR queries.
+type ptrTrioZone struct {
+	ptrDelay time.Duration
+	nxPTR    bool
+	ptrs     atomic.Int64
+}
+
+func (z *ptrTrioZone) answer(q dnstest.Query) dnstest.Reply {
+	if q.Type == dnsmessage.TypePTR {
+		z.ptrs.Add(1)
+		if z.nxPTR {
+			return dnstest.NXDomain
+		}
+		if rest, ok := strings.CutSuffix(q.Name, ".2.0.192.in-addr.arpa"); ok {
+			return dnstest.Reply{PTR: []string{"host-" + rest + ".example.com"}, Delay: z.ptrDelay}
+		}
+		return dnstest.NXDomain
+	}
+	switch q.Name {
+	case "example.com":
+		return dnstest.Reply{}
+	case "trio.example.com":
+		return dnstest.Reply{A: []string{"192.0.2.10", "192.0.2.11", "192.0.2.12"}}
+	case "host-10.example.com", "host-11.example.com", "host-12.example.com":
+		return dnstest.Reply{A: []string{"198.51.100.1"}}
+	}
+	return dnstest.NXDomain
+}
+
+// runPTRTrio scans trio.example.com with -ptr on srv and returns the exit
+// code, the merged output and the target's report.
+func runPTRTrio(t *testing.T, srv *dnstest.Server, extra ...string) (int, string, output.TargetSummary) {
+	t.Helper()
+	stats := filepath.Join(t.TempDir(), "run.json")
+	args := append(localArgs(append([]string{"-dns-server", srv.Addr, "-type", "A", "-progress=false", "-ptr",
+		"-w", writeFile(t, "wl.txt", "trio\n"), "-stats", stats}, extra...)...), "example.com")
+	code, out := runCLIMergedWith(t, runArgs{args: args})
+	var s output.Summary
+	if b, err := os.ReadFile(stats); err != nil || json.Unmarshal(b, &s) != nil || len(s.Targets) != 1 {
+		t.Fatalf("no report (err %v)\n%s", err, out)
+	}
+	return code, out, s.Targets[0]
+}
+
+// TestE2EPTRMaxQueriesCapsAddresses covers #466: three public addresses
+// under -max-queries 2 get exactly two PTR queries, and the one left out is
+// named.
+func TestE2EPTRMaxQueriesCapsAddresses(t *testing.T) {
+	t.Parallel()
+	z := &ptrTrioZone{}
+	srv := dnstest.Start(t, z.answer)
+	code, out, ts := runPTRTrio(t, srv, "-max-queries", "2")
+	if code != exitOK || z.ptrs.Load() != 2 || ts.PTRAddresses != 2 {
+		t.Errorf("exit %d, %d PTR queries, ptr_addresses %d; want 2 and 2\n%s", code, z.ptrs.Load(), ts.PTRAddresses, out)
+	}
+	if !strings.Contains(out, "the -max-queries budget of 2 left 1 addresses unasked") {
+		t.Errorf("want the capped address named:\n%s", out)
+	}
+
+	z2 := &ptrTrioZone{}
+	srv2 := dnstest.Start(t, z2.answer)
+	if _, _, ts := runPTRTrio(t, srv2); z2.ptrs.Load() != 3 || ts.PTRAddresses != 3 || ts.PTRFound != 3 {
+		t.Errorf("uncapped: %d PTR queries, ptr_addresses %d, ptr_found %d; want 3, 3, 3", z2.ptrs.Load(), ts.PTRAddresses, ts.PTRFound)
+	}
+}
+
+// TestE2EPTRThroughPool covers #466: with -r, the PTR queries go to the pool
+// members, and one that answers NXDOMAIN for every PTR record is a normal
+// answer, not a failure: the pass completes.
+func TestE2EPTRThroughPool(t *testing.T) {
+	t.Parallel()
+	trusted := dnstest.Start(t, (&ptrTrioZone{}).answer)
+	a, b := &ptrTrioZone{}, &ptrTrioZone{nxPTR: true}
+	srvA, srvB := dnstest.Start(t, a.answer), dnstest.Start(t, b.answer)
+	pool := writeFile(t, "resolvers.txt", srvA.Addr+"\n"+srvB.Addr+"\n")
+	code, out, ts := runPTRTrio(t, trusted, "-r", pool)
+	if code != exitOK || ts.Verdict != "complete" {
+		t.Errorf("exit %d, verdict %s (%s); want a complete run\n%s", code, ts.Verdict, ts.Reason, out)
+	}
+	if a.ptrs.Load()+b.ptrs.Load() < 3 || a.ptrs.Load() == 0 || b.ptrs.Load() == 0 {
+		t.Errorf("PTR queries: %d to the first member, %d to the second; want all three addresses asked, spread over both", a.ptrs.Load(), b.ptrs.Load())
+	}
+	if ts.PTRAddresses != 3 {
+		t.Errorf("ptr_addresses %d, want 3", ts.PTRAddresses)
+	}
+}
+
+// TestE2EPTRMaxDuration covers #466: a -max-duration that runs out while the
+// PTR lookups wait on a slow server leaves addresses unasked, says so, and
+// makes the verdict degraded with a reason naming the time budget.
+func TestE2EPTRMaxDuration(t *testing.T) {
+	t.Parallel()
+	z := &ptrTrioZone{ptrDelay: 1500 * time.Millisecond}
+	srv := dnstest.Start(t, z.answer)
+	_, out, ts := runPTRTrio(t, srv, "-t", "1", "-timeout", "3000", "-max-duration", "1s")
+	if !strings.Contains(out, "-max-duration ran out after") {
+		t.Errorf("want the expired PTR lookups named:\n%s", out)
+	}
+	if ts.Verdict != "degraded" || !strings.Contains(ts.Reason, "max-duration") {
+		t.Errorf("verdict %s (%s), want degraded naming -max-duration", ts.Verdict, ts.Reason)
+	}
+	if ts.PTRAddresses >= 3 {
+		t.Errorf("ptr_addresses %d, want fewer than 3 asked", ts.PTRAddresses)
 	}
 }

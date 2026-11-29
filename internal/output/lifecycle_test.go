@@ -357,3 +357,31 @@ func TestQuietKeepsNoticesAndErrors(t *testing.T) {
 		t.Errorf("Info without quiet = %q", stderr.String())
 	}
 }
+
+// TestWriteSARIFDanglingSRV covers #486: a dangling SRV target maps to its
+// own rule, whose ID code scanning uses to dedupe alerts.
+func TestWriteSARIFDanglingSRV(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "out.sarif")
+	results := []Result{{Result: scan.Result{Subdomain: "_sip._tcp.example.com", Records: []dns.Record{{Type: "SRV", Value: "10 60 5060 gone.example.net"}}, Takeover: dns.DanglingSRV}}}
+	if err := WriteSARIF(path, "v1", results); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := readSARIF(t, path)
+	rules := doc.Runs[0].Tool.Driver.Rules
+	if len(rules) != 1 || rules[0].ID != "subenum/dangling-srv" || rules[0].Name != "DanglingSRV" || doc.Runs[0].Results[0].RuleID != "subenum/dangling-srv" {
+		t.Errorf("rules %+v, result rule %q; want subenum/dangling-srv named DanglingSRV", rules, doc.Runs[0].Results[0].RuleID)
+	}
+}
+
+// TestTextPartialSuffix covers #486: with -show-records, a partial result's
+// text line says so.
+func TestTextPartialSuffix(t *testing.T) {
+	var out bytes.Buffer
+	w := New(nil, false, FormatText)
+	w.SetStdout(&out)
+	w.SetShowRecords(true)
+	w.Emit(Result{Result: scan.Result{Subdomain: "a.example.com", Records: []dns.Record{{Type: "A", Value: "192.0.2.1"}}, Partial: true}})
+	if line := strings.TrimSpace(out.String()); !strings.HasSuffix(line, " PARTIAL") {
+		t.Errorf("text line %q, want it to end with PARTIAL", line)
+	}
+}

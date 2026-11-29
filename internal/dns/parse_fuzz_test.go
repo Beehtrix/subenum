@@ -87,3 +87,22 @@ func FuzzFormatHTTPS(f *testing.F) {
 		}
 	})
 }
+
+// TestValidTargetLimits covers #486: validTarget's empty, length and label
+// checks, besides the bad characters TestCNAMEInvalidTarget covers.
+func TestValidTargetLimits(t *testing.T) {
+	long := strings.Repeat("a", 63)
+	for name, want := range map[string]bool{
+		"":  false,
+		".": false,
+		long + "." + long + "." + long + "." + long + ".x": false, // 254 characters
+		strings.Repeat("b", 64) + ".example.net":           false,
+		"a..b":                                             false,
+		"_svc.edge-1.example.net.":                         true,
+		long + ".example.net":                              true,
+	} {
+		if got := validTarget(name); got != want {
+			t.Errorf("validTarget(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

@@ -195,3 +195,18 @@ func TestBuiltinSources(t *testing.T) {
 		t.Fatal("a built-in source is nil")
 	}
 }
+
+// TestBuiltinSourceLabels covers #486: every exported source constructor
+// returns a source labelled as the CLI labels it.
+func TestBuiltinSourceLabels(t *testing.T) {
+	for want, src := range map[string]subenum.Source{
+		"ct":          subenum.CertificateTransparency(),
+		"wayback":     subenum.WaybackMachine(),
+		"certspotter": subenum.CertSpotter(),
+	} {
+		n, ok := src.(interface{ Name() string })
+		if src == nil || !ok || n.Name() != want {
+			t.Errorf("source %T: label %v, want %q", src, n, want)
+		}
+	}
+}

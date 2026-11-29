@@ -54,6 +54,10 @@ func TestSources(t *testing.T) {
 		Words:    []string{"www"},
 		Resolver: srv.Addr,
 		Types:    []string{"A"},
+		// Generous, so a preflight under full-suite load cannot time out
+		// and end the scan before any name is looked up (#452).
+		Timeout:  10 * time.Second,
+		Attempts: 2,
 		Sources: []subenum.Source{staticSource{"legacy", "www", "bad name!"}, failingSource{},
 			namedSource{"inventory", []string{"cmdb", "legacy"}}},
 	})
@@ -64,6 +68,8 @@ func TestSources(t *testing.T) {
 	var notice *subenum.Event
 	for ev := range events {
 		switch {
+		case ev.Kind == subenum.KindError:
+			t.Errorf("scan error: %s", ev.Message) // the real reason, not an empty map
 		case ev.Kind == subenum.KindResult:
 			sources[ev.Result.Name] = ev.Result.Sources
 		case ev.Kind == subenum.KindNotice && ev.Notice == subenum.NoticeSource:
@@ -116,6 +122,7 @@ func TestSourcesRunAtOnce(t *testing.T) {
 	start := time.Now()
 	_, stats, err := subenum.Scan(context.Background(), subenum.Config{
 		Domain: "example.test", Words: []string{"www"}, Resolver: srv.Addr, Types: []string{"A"},
+		Timeout: 10 * time.Second, Attempts: 2,
 		Sources: []subenum.Source{rendezvousSource{&wg, []string{"a"}}, rendezvousSource{&wg, []string{"b"}}},
 	})
 	if err != nil {
@@ -141,6 +148,7 @@ func TestTruncatedSourceIsScanned(t *testing.T) {
 	srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.NXDomain })
 	events, err := subenum.Run(context.Background(), subenum.Config{
 		Domain: "example.test", Words: []string{"www"}, Resolver: srv.Addr, Types: []string{"A"},
+		Timeout: 10 * time.Second, Attempts: 2,
 		Sources: []subenum.Source{truncatedSource{"old"}},
 	})
 	if err != nil {

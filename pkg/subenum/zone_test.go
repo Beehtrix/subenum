@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 
@@ -91,6 +92,8 @@ func TestZoneTransferSource(t *testing.T) {
 		Words:    []string{"mail"},
 		Resolver: srv.Addr,
 		Types:    []string{"A"},
+		Timeout:  10 * time.Second, // no flake under full-suite load (#452)
+		Attempts: 2,
 		Sources:  []subenum.Source{subenum.ZoneTransfer(subenum.ZoneOptions{Resolver: srv.Addr})},
 	})
 	if err != nil {
@@ -119,6 +122,8 @@ func TestZoneTransferSourceExclude(t *testing.T) {
 			Words:    []string{"mail"},
 			Resolver: srv.Addr,
 			Types:    []string{"A"},
+			Timeout:  10 * time.Second, // no flake under full-suite load (#452)
+			Attempts: 2,
 			Exclude:  []string{exclude},
 			Sources:  []subenum.Source{subenum.ZoneTransfer(subenum.ZoneOptions{Resolver: srv.Addr})},
 		})
@@ -204,6 +209,8 @@ func TestNSECWalkSource(t *testing.T) {
 		Words:    []string{"mail"},
 		Resolver: srv.Addr,
 		Types:    []string{"A"},
+		Timeout:  10 * time.Second, // no flake under full-suite load (#452)
+		Attempts: 2,
 		Exclude:  []string{"secret.example.test"},
 		Sources:  []subenum.Source{subenum.NSECWalk(subenum.ZoneOptions{Resolver: srv.Addr})},
 	})

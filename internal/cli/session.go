@@ -340,7 +340,7 @@ func (s *session) configure() (domain string, code int, ok bool) {
 		return "", exitUsage, false
 	}
 	if f.sarifFile != "" && !dns.HintsTakeover(recordTypes) {
-		out.Info("Note: -sarif lists takeover candidates, which need CNAME (or NS) lookups; add -type A,AAAA,CNAME")
+		out.Info("Note: -sarif lists takeover candidates, which need CNAME, NS, SRV or HTTPS lookups; add -type A,AAAA,CNAME")
 	}
 	if err != nil {
 		out.Error("%v", err)

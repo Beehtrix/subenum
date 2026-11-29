@@ -288,7 +288,7 @@ Streams a header followed by one row per record. The first three columns are alw
 | Column | When |
 |--------|------|
 | `simulated` | `-simulate` (every row is `true`) |
-| `takeover_candidate` | `-type` includes `CNAME` or `NS` (see takeover hints in the README) |
+| `takeover_candidate` | `-type` includes `CNAME`, `NS`, `SRV` or `HTTPS` (see takeover hints in the README) |
 | `change` | `-diff` (`added`, `removed` or, with `-diff-records`, `changed`) |
 | `sources` | always, last: what proposed the name, joined with `;` (empty for a `removed` row) |
 

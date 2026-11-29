@@ -185,8 +185,8 @@ func diffPrefix(change string) string {
 }
 
 // SetTakeoverColumn adds a takeover_candidate column to CSV output. The CLI
-// sets it when CNAME or NS records are requested, the only cases that yield
-// hints (see dns.HintsTakeover).
+// sets it when CNAME, NS, SRV or HTTPS records are requested, the only cases
+// that yield hints (see dns.HintsTakeover).
 func (w *Writer) SetTakeoverColumn(on bool) { w.takeoverColumn = on }
 
 // SetSourcesColumn adds a sources column to CSV output, after every other

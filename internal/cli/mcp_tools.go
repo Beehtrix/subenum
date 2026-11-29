@@ -127,7 +127,7 @@ func (r remediation) apply(cfg *subenum.Config) error {
 var recordTypeSchema = map[string]any{
 	"type":        "array",
 	"items":       map[string]any{"enum": dns.Types()},
-	"description": "Record types to look up; default A and AAAA. CNAME and NS add takeover hints.",
+	"description": "Record types to look up; default A and AAAA. CNAME, NS, SRV and HTTPS add takeover hints.",
 }
 
 // labScanArgs are lab_scan's arguments. TestMCPInputSchemasMatchArgs keeps

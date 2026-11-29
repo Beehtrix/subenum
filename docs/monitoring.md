@@ -128,7 +128,7 @@ jobs:
 | `token` | `github.token` | Token for downloading the release and the baseline artifact |
 
 Outputs: `verdict`, `resumed`{% include unreleased.html action="resumed" %} (`true` when the run continued a stopped scan), `found` (including `-permute` hits), `added`, `removed`, `changed`{% include unreleased.html action="changed" %} (with `-diff-records`),
-`takeovers`{% include unreleased.html action="takeovers" %} (takeover candidates among the names found; needs `CNAME` or `NS` in `-type`),
+`takeovers`{% include unreleased.html action="takeovers" %} (takeover candidates among the names found; needs `CNAME`, `NS`, `SRV` or `HTTPS` in `-type`),
 `internal`{% include unreleased.html action="internal" %} (names answering with an address that is not public), and the paths `results` (JSONL),
 `stats` (the run-quality report) and `changes`{% include unreleased.html action="changes" %} (JSONL, one line per added, removed or
 changed name with a `change` field; empty when there were no previous results to

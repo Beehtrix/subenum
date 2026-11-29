@@ -5,6 +5,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -187,7 +188,7 @@ func TestDelegationFindsZoneNameServers(t *testing.T) {
 	})
 	p := &parentZone{cfg: zoneLookupConfig(resolver, zone)}
 	_, port, _ := net.SplitHostPort(zone.Addr)
-	endpoints, errMsg := p.servers(context.Background())
+	endpoints, errMsg, _ := p.servers(context.Background())
 	good, bad := net.JoinHostPort("127.0.0.1", port), net.JoinHostPort("127.0.0.2", port)
 	if errMsg != "" || len(endpoints) != 2 || !slices.Contains(endpoints, good) || !slices.Contains(endpoints, bad) {
 		t.Fatalf("endpoints %v (err %q), want %s and %s", endpoints, errMsg, good, bad)
@@ -254,7 +255,7 @@ func TestDelegationSkipsDeadEndpoints(t *testing.T) {
 	p := &parentZone{cfg: cfg}
 	_, port, _ := net.SplitHostPort(zone.Addr)
 	dead := net.JoinHostPort("127.0.0.2", port) // nothing answers there
-	p.once.Do(func() {})
+	p.resolved = true
 	p.endpoints = []string{dead, zone.Addr}
 	var notices []string
 	notice := func(m string) { notices = append(notices, m) }
@@ -269,7 +270,7 @@ func TestDelegationSkipsDeadEndpoints(t *testing.T) {
 
 	// Every endpoint dead: no check, and one notice.
 	q := &parentZone{cfg: cfg}
-	q.once.Do(func() {})
+	q.resolved = true
 	q.endpoints = []string{dead}
 	for range 4 {
 		_ = q.delegation(context.Background(), "old.example.com", notice)
@@ -279,5 +280,39 @@ func TestDelegationSkipsDeadEndpoints(t *testing.T) {
 	}
 	if q.checks.Load() != endpointMaxFails {
 		t.Errorf("checks %d, want %d before the dead endpoint is given up", q.checks.Load(), endpointMaxFails)
+	}
+}
+
+// TestDelegationRetriesNameServerLookup covers #482: a name server lookup
+// that times out is tried again on the next check instead of turning the
+// checks off for the rest of the scan, and says nothing meanwhile.
+func TestDelegationRetriesNameServerLookup(t *testing.T) {
+	zone := delegationZone(t, false)
+	var dropped atomic.Bool
+	resolver := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch {
+		case q.Name == "example.com" && q.Type == dnsmessage.TypeNS:
+			if dropped.CompareAndSwap(false, true) {
+				return dnstest.Dropped
+			}
+			return dnstest.Reply{NS: []string{"ns1.example.com"}}
+		case q.Name == "ns1.example.com" && q.Type == dnsmessage.TypeA:
+			return dnstest.Reply{A: []string{"127.0.0.1"}}
+		case q.Name == "example.com" || q.Name == "ns1.example.com":
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	cfg := zoneLookupConfig(resolver, zone)
+	cfg.Timeout = 300 * time.Millisecond
+	p := &parentZone{cfg: cfg}
+	var notices []string
+	notice := func(m string) { notices = append(notices, m) }
+	if r := p.delegation(context.Background(), "old.example.com", notice); r != nil || len(notices) != 0 || p.checks.Load() != 0 {
+		t.Fatalf("first check, lookup dropped: records %v, notices %q, checks %d; want none of them", r, notices, p.checks.Load())
+	}
+	r := p.delegation(context.Background(), "old.example.com", notice)
+	if want := (dns.Record{Type: "NS", Value: "ns1.gone.example.net"}); len(r) != 1 || r[0] != want || len(notices) != 0 {
+		t.Errorf("second check: records %v, notices %q; want the delegation and no notice", r, notices)
 	}
 }

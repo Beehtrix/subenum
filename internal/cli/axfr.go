@@ -90,6 +90,8 @@ func zoneTransfer(ctx context.Context, f cliFlags, port, target string, saved *r
 			Limiter:    dns.NewRateLimiter(f.rate),
 			Deadline:   deadline,
 			Skip:       skip,
+			// A dropped packet need not end the walk (#482).
+			Attempts: max(f.attempts, f.retries, 1),
 		}
 	}
 	if f.verbose {

@@ -29,9 +29,11 @@ import (
 type parentZone struct {
 	cfg Config
 
-	once      sync.Once
-	endpoints []string // where the delegation queries go
-	err       string   // why there are none
+	mu        sync.Mutex // guards the lookup: endpoints, err, resolved, tries
+	endpoints []string   // where the delegation queries go
+	err       string     // why there are none
+	resolved  bool       // the lookup is settled: endpoints or a final err
+	tries     int        // name server lookups that failed on the network
 
 	checks  atomic.Int64 // names whose delegation was asked for
 	queries atomic.Int64 // queries sent: the name server lookups and the delegation queries
@@ -82,35 +84,55 @@ func newParentZone(cfg Config) *parentZone {
 	return &parentZone{cfg: cfg}
 }
 
-// servers looks up the zone's name servers, once.
-func (p *parentZone) servers(ctx context.Context) ([]string, string) {
-	p.once.Do(func() {
-		cfg := p.cfg
-		if cfg.ZoneServer != "" {
-			// A lab: its server answers for the zone, whatever name
-			// servers the scenario lists, or none.
-			p.endpoints = []string{cfg.ZoneServer}
-			return
+// nameServerTries is how many times a name server lookup that failed on
+// the network is tried, one check after another, before the checks give up
+// (#482). An answer, even one with no name servers, settles it at once.
+const nameServerTries = 3
+
+// servers looks up the zone's name servers, once it succeeds or gives a
+// definite answer. retry is set when this lookup failed on the network and
+// the next check will try again: the caller skips this check quietly.
+func (p *parentZone) servers(ctx context.Context) (endpoints []string, errMsg string, retry bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.resolved {
+		return p.endpoints, p.err, false
+	}
+	cfg := p.cfg
+	if cfg.ZoneServer != "" {
+		// A lab: its server answers for the zone, whatever name servers
+		// the scenario lists, or none.
+		p.endpoints, p.resolved = []string{cfg.ZoneServer}, true
+		return p.endpoints, "", false
+	}
+	servers, queries, errMsg := axfr.NameServers(ctx, cfg.Resolver, cfg.Domain, axfr.Options{Timeout: cfg.Timeout, Skip: cfg.scope.excluded})
+	p.queries.Add(queries)
+	if errMsg != "" {
+		// A timeout or an unreachable resolver may pass: one is not
+		// allowed to turn the checks off for the rest of the scan (#482).
+		if ctx.Err() != nil {
+			return nil, errMsg, true
 		}
-		servers, queries, errMsg := axfr.NameServers(ctx, cfg.Resolver, cfg.Domain, axfr.Options{Timeout: cfg.Timeout, Skip: cfg.scope.excluded})
-		p.queries.Add(queries)
-		if errMsg != "" {
-			p.err = errMsg
-			return
+		p.tries++
+		if strings.HasPrefix(errMsg, "name server lookup failed") && p.tries < nameServerTries {
+			return nil, errMsg, true
 		}
-		port := cmp.Or(cfg.zonePort, "53")
-		for _, ns := range servers {
-			for _, addr := range ns.Addrs {
-				if ep := net.JoinHostPort(addr, port); !slices.Contains(p.endpoints, ep) {
-					p.endpoints = append(p.endpoints, ep)
-				}
+		p.err, p.resolved = errMsg, true
+		return nil, p.err, false
+	}
+	port := cmp.Or(cfg.zonePort, "53")
+	for _, ns := range servers {
+		for _, addr := range ns.Addrs {
+			if ep := net.JoinHostPort(addr, port); !slices.Contains(p.endpoints, ep) {
+				p.endpoints = append(p.endpoints, ep)
 			}
 		}
-		if len(p.endpoints) == 0 {
-			p.err = "none of the name servers of " + cfg.Domain + " could be resolved"
-		}
-	})
-	return p.endpoints, p.err
+	}
+	if len(p.endpoints) == 0 {
+		p.err = "none of the name servers of " + cfg.Domain + " could be resolved"
+	}
+	p.resolved = true
+	return p.endpoints, p.err, false
 }
 
 // overBudget reports whether the checks have used up Config.MaxQueries.
@@ -127,7 +149,10 @@ func (p *parentZone) delegation(ctx context.Context, name string, notice func(st
 	if cfg.scope.excluded(name) || cfg.pastDeadline() || p.overBudget() || ctx.Err() != nil {
 		return nil
 	}
-	endpoints, errMsg := p.servers(ctx)
+	endpoints, errMsg, retry := p.servers(ctx)
+	if retry {
+		return nil
+	}
 	if errMsg != "" {
 		if ctx.Err() == nil {
 			p.noticeOnce.Do(func() {

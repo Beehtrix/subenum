@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"sort"
 	"strings"
 	"time"
@@ -33,6 +34,11 @@ type WalkOptions struct {
 	// no query is sent for a name Skip rules out. The walk steps past an
 	// excluded subtree when it can.
 	Skip func(name string) bool
+	// Attempts is how many times a step is sent before a network failure
+	// (a timeout, a refused connection) ends the walk (-attempts, #482);
+	// 0 or 1 sends each step once. Every retry takes a Limiter slot and
+	// counts toward MaxQueries. A wrong or malformed answer is not retried.
+	Attempts int
 }
 
 // WalkResult is what a walk listed.
@@ -87,12 +93,20 @@ func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res Walk
 			res.Stop = "the rest of the chain is out of scope"
 			return res
 		}
-		if err := o.Limiter.Wait(ctx); err != nil {
-			res.Stop = err.Error()
-			return res
+		var next string
+		var err error
+		for attempt := 1; ; attempt++ {
+			if werr := o.Limiter.Wait(ctx); werr != nil {
+				res.Stop = werr.Error()
+				return res
+			}
+			res.Queries++
+			next, err = walkStep(ctx, server, qname, o.Timeout)
+			if err == nil || attempt >= max(o.Attempts, 1) || !retryable(ctx, err) ||
+				res.Queries >= int64(limit) || !o.Deadline.IsZero() && !time.Now().Before(o.Deadline) {
+				break
+			}
 		}
-		res.Queries++
-		next, err := walkStep(ctx, server, qname, o.Timeout)
 		if err != nil {
 			res.Stop = err.Error()
 			return res
@@ -116,6 +130,17 @@ func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res Walk
 			names[rel] = struct{}{}
 		}
 	}
+}
+
+// retryable reports whether a walk step that failed with err is worth
+// sending again: a network failure or a step timeout, while the walk's own
+// context is still live. An answer that was wrong or malformed is not.
+func retryable(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	var ne net.Error
+	return errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // walkQueryName is the name to ask for after owner: \000.<owner>, the first

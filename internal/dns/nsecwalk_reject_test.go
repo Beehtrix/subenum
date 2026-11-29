@@ -5,6 +5,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -175,5 +176,35 @@ func TestWalkNSECCanceled(t *testing.T) {
 	res := WalkNSEC(ctx, srv.Addr, "example.test", WalkOptions{Timeout: 5 * time.Second})
 	if res.Stop != context.Canceled.Error() || res.Queries != 0 || len(asked()) != 0 {
 		t.Errorf("walk = %+v with %d queries at the server, want Stop %q and none", res, len(asked()), context.Canceled)
+	}
+}
+
+// TestWalkNSECRetriesDroppedStep covers #482: with Attempts 2, one dropped
+// query mid-chain is sent again and the walk lists the whole zone; with one
+// attempt the same drop ends it, keeping what it listed.
+func TestWalkNSECRetriesDroppedStep(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		attempts int
+		stopped  bool
+	}{{2, false}, {1, true}} {
+		var dropped atomic.Bool
+		srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+			if q.Name == "\x00.corp.example.test" && dropped.CompareAndSwap(false, true) {
+				return dnstest.Dropped
+			}
+			i, owner := slices.BinarySearchFunc(testChain, q.Name, canonicalCompare)
+			if owner {
+				return dnstest.Reply{A: []string{"192.0.2.1"}}
+			}
+			return dnstest.Reply{RCode: 3, NSEC: []dnstest.NSEC{{Owner: testChain[i-1], Next: testChain[i%len(testChain)]}}}
+		})
+		res := WalkNSEC(context.Background(), srv.Addr, "example.test", WalkOptions{Timeout: 300 * time.Millisecond, Attempts: c.attempts})
+		if stopped := res.Stop != ""; stopped != c.stopped {
+			t.Errorf("attempts %d: walk %+v, stopped %v, want %v", c.attempts, res, stopped, c.stopped)
+		}
+		if !c.stopped && (len(res.Names) != 5 || res.Queries != int64(len(testChain))+1) {
+			t.Errorf("attempts %d: walk %+v, want every name and one extra query for the retry", c.attempts, res)
+		}
 	}
 }

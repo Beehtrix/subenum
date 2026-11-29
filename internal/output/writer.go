@@ -373,9 +373,11 @@ func (w *Writer) writeJSONL(res Result) {
 
 // csvSafe keeps a record value from being read as a formula when the CSV
 // is opened in a spreadsheet: a value starting with =, +, -, @, a tab or
-// a carriage return gets a leading single quote.
+// a carriage return gets a leading single quote. So does one that starts
+// with a quote already, so reading the file back (diff.Parse) can strip
+// exactly one quote and get every value as it was (#479).
 func csvSafe(v string) string {
-	if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
+	if v != "" && strings.ContainsRune("=+-@\t\r'", rune(v[0])) {
 		return "'" + v
 	}
 	return v

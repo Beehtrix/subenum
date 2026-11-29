@@ -45,7 +45,7 @@ CSV has one row per record, so a name with three records has three rows, and a n
 |---|---|---|
 | `subdomain` | always | As in JSON. |
 | `type` | always | The record type. |
-| `value` | always | The record value. A value starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not read it as a formula. |
+| `value` | always | The record value. A value starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not read it as a formula; so does one starting with `'`, so that `-diff` and `subenum diff` read every value back exactly by removing that one quote. |
 | `simulated` | `-simulate` | `true`. |
 | `takeover_candidate` | `CNAME`, `NS`, `SRV` or `HTTPS` in `-type` | As in JSON; empty when there is no hint. |
 | `change` | `-diff` | As in JSON. |

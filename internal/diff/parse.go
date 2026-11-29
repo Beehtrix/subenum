@@ -56,6 +56,17 @@ func Load(path string) (Baseline, error) {
 	return Parse(data)
 }
 
+// csvUnguard undoes the CSV writer's formula guard (output.csvSafe): one
+// leading single quote it added before a value starting with =, +, -, @, a
+// tab, a carriage return or a quote. Without it a CSV baseline's guarded TXT
+// value differs from the live one on every -diff-records run (#479).
+func csvUnguard(v string) string {
+	if len(v) >= 2 && v[0] == '\'' && strings.ContainsRune("=+-@\t\r'", rune(v[1])) {
+		return v[1:]
+	}
+	return v
+}
+
 // Parse reads the names of a subenum results file in any output format:
 // JSONL (summary lines are skipped), a JSON array, CSV, or text (bare names,
 // "Found: name", -show-records lines, or -diff's +/-/~ lines). The CLI's
@@ -116,7 +127,7 @@ func Parse(data []byte) (Baseline, error) {
 		for _, row := range rows[1:] {
 			switch {
 			case len(row) >= 3:
-				add(row[0], dns.Record{Type: row[1], Value: row[2]})
+				add(row[0], dns.Record{Type: row[1], Value: csvUnguard(row[2])})
 			case len(row) > 0:
 				add(row[0])
 			}

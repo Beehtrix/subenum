@@ -1,0 +1,14 @@
+# Lab 10: a dangling CNAME. shop and docs are aliases for apps on hosting
+# providers (Heroku, GitHub Pages) that were deleted, so the alias targets no
+# longer exist: whoever claims the same app name on the provider would serve
+# shop.lab.example and docs.lab.example. old points at a host that is gone
+# but on no known provider; blog is an alias that still works. Run:
+#   subenum -simulate-zone lab10 -type A,CNAME -format jsonl lab.example
+# Then run it again without -type and compare.
+@          A      192.0.2.1
+www        A      192.0.2.10
+mail       A      192.0.2.25
+blog       CNAME  www
+shop       CNAME  lab-shop.herokudns.com.
+docs       CNAME  lab-docs.github.io.
+old        CNAME  old-app.retired-host.example.

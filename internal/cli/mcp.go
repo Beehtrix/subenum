@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -240,7 +241,19 @@ func labScenarios() []string {
 			names = append(names, name)
 		}
 	}
+	// By lab number, so lab10 comes after lab9, not after lab1 (#450).
+	slices.SortStableFunc(names, func(a, b string) int { return labNumber(a) - labNumber(b) })
 	return names
+}
+
+// labNumber is the N of a "labN-..." scenario name, or 0.
+func labNumber(name string) int {
+	digits := strings.TrimPrefix(name, "lab")
+	if i := strings.IndexByte(digits, '-'); i >= 0 {
+		digits = digits[:i]
+	}
+	n, _ := strconv.Atoi(digits)
+	return n
 }
 
 // labScenarioDescription is what a scenario teaches, from its file's opening

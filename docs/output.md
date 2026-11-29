@@ -35,7 +35,7 @@ A test fails when a field is added to the code but not to these files, so they s
 
 A run's results all carry the same time, taken when the run starts. Pass each run's JSONL or CSV file to the next run's `-diff` (as the [GitHub Action](monitoring.html) does with its baseline) and `first_seen` carries forward, so a takeover candidate or an internal address shows how long it has been there.
 
-A record's `type` is `A`, `AAAA`, `CNAME`, `NS`, `MX`, `TXT`, `SRV`{% include unreleased.html value="type=SRV" %} or `HTTPS`{% include unreleased.html value="type=HTTPS" %}. Its `value` is an address, a host name (`CNAME`, `NS`), `<preference> <host>` (`MX`), the text (`TXT`), with a backslash and non-printable bytes written as `\DDD`, `<priority> <weight> <port> <target>` (`SRV`), or `<priority> <target>` followed by the `alpn` and `port` parameters, if any (`HTTPS`, such as `1 . alpn=h2,h3 port=443`; a target of `.` names no other host, and an AliasMode record, priority `0`, has no parameters).
+A record's `type` is `A`, `AAAA`, `CNAME`, `NS`, `MX`, `TXT`, `SRV` or `HTTPS`. Its `value` is an address, a host name (`CNAME`, `NS`), `<preference> <host>` (`MX`), the text (`TXT`), with a backslash and non-printable bytes written as `\DDD`, `<priority> <weight> <port> <target>` (`SRV`), or `<priority> <target>` followed by the `alpn` and `port` parameters, if any (`HTTPS`, such as `1 . alpn=h2,h3 port=443`; a target of `.` names no other host, and an AliasMode record, priority `0`, has no parameters).
 
 ## Results: CSV
 

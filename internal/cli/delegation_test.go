@@ -42,3 +42,46 @@ func TestE2ELabDanglingDelegation(t *testing.T) {
 		t.Errorf("without NS: parent_checks %d, other %d; want 0 and 1", tg.ParentChecks, tg.Outcomes.Other)
 	}
 }
+
+// TestE2ELabDanglingCNAME covers #450 on the built-in Lab 10: with CNAME in
+// -type, shop and docs point at deleted apps on known providers and are
+// flagged dangling:<provider>, old points at a gone host on no provider and
+// is plain dangling, and blog, whose target exists, has no hint. Without
+// CNAME the three dangling names end NXDOMAIN and are not reported.
+func TestE2ELabDanglingCNAME(t *testing.T) {
+	t.Parallel()
+	wl := writeFile(t, "w.txt", "www\nblog\nshop\ndocs\nold\n")
+	stats := filepath.Join(t.TempDir(), "run.json")
+	args := append([]string{"-simulate-zone", "lab10", "-w", wl, "-format", "jsonl", "-progress=false", "-rate", "200", "-stats", stats}, labTimingArgs...)
+	code, out := runCLIMerged(t, append(args, "-type", "A,CNAME", "lab.example")...)
+	got := seenResults(t, lastJSONLines(out))
+	want := map[string]string{
+		"shop.lab.example": "dangling:heroku",
+		"docs.lab.example": "dangling:github-pages",
+		"old.lab.example":  "dangling",
+		"blog.lab.example": "",
+		"www.lab.example":  "",
+	}
+	for name, hint := range want {
+		if r, ok := got[name]; !ok || r.Takeover != hint {
+			t.Errorf("%s = %+v (found %v), want takeover_candidate %q", name, r, ok, hint)
+		}
+	}
+	if code != exitOK || len(got) != len(want) {
+		t.Fatalf("exit %d, %d results, want %d\n%s", code, len(got), len(want), out)
+	}
+	if tg := axfrSummary(t, stats).Targets[0]; tg.Takeover != 3 {
+		t.Errorf("report: takeover_candidates %d, want 3", tg.Takeover)
+	}
+
+	code, out = runCLIMerged(t, append(args, "lab.example")...)
+	got = seenResults(t, lastJSONLines(out))
+	for _, name := range []string{"shop.lab.example", "docs.lab.example", "old.lab.example"} {
+		if _, ok := got[name]; ok {
+			t.Errorf("without CNAME: %s reported, want it NXDOMAIN", name)
+		}
+	}
+	if _, ok := got["blog.lab.example"]; code != exitOK || !ok {
+		t.Errorf("without CNAME: exit %d, blog reported %v, want it found through its alias", code, ok)
+	}
+}

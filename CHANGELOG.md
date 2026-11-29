@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Lab 10, a dangling CNAME (`-simulate-zone lab10`): two aliases for deleted apps on Heroku and GitHub Pages are flagged `dangling:heroku` and `dangling:github-pages` with `-type A,CNAME`, a third to a gone host on no known provider is plain `dangling`, and a working alias has no hint. Built-in scenarios are now listed by lab number (#450).
+
 ### Changed
 - The GitHub Action installs the release that matches it by default: the tag it is pinned to (`uses: TMHSDigital/subenum@v0.12.0`), or for a commit SHA or branch the release its `action.yml` shipped with, instead of the newest release, so a pinned action no longer runs against a binary it was never tested with. `version: latest` still installs the newest release when set (#462).
 

@@ -201,7 +201,7 @@ subenum -simulate-zone lab6 -type AAAA -show-records lab.example
 
 </details>
 
-## Lab 7: a zone transfer{% include unreleased.html value="simulate-zone=lab7" %}
+## Lab 7: a zone transfer
 
 ```bash
 subenum -simulate-zone lab7 -format jsonl lab.example
@@ -233,7 +233,7 @@ server, never to the name server's real address.
 
 </details>
 
-## Lab 8: an NSEC walk{% include unreleased.html value="simulate-zone=lab8" %}
+## Lab 8: an NSEC walk
 
 ```bash
 subenum -simulate-zone lab8 -format jsonl lab.example
@@ -266,7 +266,7 @@ the walk goes to the lab server.
 
 </details>
 
-## Lab 9: a dangling delegation{% include unreleased.html value="simulate-zone=lab9" %}
+## Lab 9: a dangling delegation
 
 ```bash
 subenum -simulate-zone lab9 -format jsonl lab.example
@@ -297,6 +297,43 @@ server.
    `queries_sent` includes it. The query takes a `-rate` slot like any other.
 3. Its name server, `ns1.lab.example`, exists, so a resolver gets its NS
    records directly and there is nothing to take over.
+
+</details>
+
+## Lab 10: a dangling CNAME{% include unreleased.html value="simulate-zone=lab10" %}
+
+```bash
+subenum -simulate-zone lab10 -format jsonl lab.example
+subenum -simulate-zone lab10 -type A,CNAME -format jsonl lab.example
+```
+
+`shop` and `docs` are aliases for apps on two hosting providers, Heroku and
+GitHub Pages, and both apps were deleted: the alias targets no longer exist.
+Whoever creates an app with the same name on the provider would serve those
+names, which is a subdomain takeover. `old` points at a host that is gone too,
+but on no provider subenum knows. `blog` is an alias that still works. In lab
+mode every name outside `lab.example` is NXDOMAIN, so the deleted apps behave
+as they would on the real providers.
+
+1. Which names does the first run report, and why not the others?
+2. What does each name get as `takeover_candidate` in the second run?
+3. Why is `blog` not marked, although it is a CNAME too?
+
+<details markdown="1">
+<summary>Answers</summary>
+
+1. `www`, `mail` and `blog`. Without `CNAME` in `-type`, a name counts as
+   found only when its A or AAAA lookup answers, and the A lookups of `shop`,
+   `docs` and `old` follow the alias to a target that does not exist, so they
+   end NXDOMAIN like a name that was never there.
+2. `shop` is `dangling:heroku` and `docs` is `dangling:github-pages`: the
+   target does not exist and its suffix (`.herokudns.com`, `.github.io`)
+   belongs to a provider where an unclaimed name can be registered. `old` is
+   plain `dangling`: worth cleaning up, but there is no known provider to claim
+   it on. The run-quality report counts all three in `takeover_candidates`.
+3. Its target, `www.lab.example`, exists, so there is nothing to claim. A CNAME
+   to a provider whose target does exist is marked `provider:<name>` instead,
+   a lead to check by hand rather than a finding.
 
 </details>
 

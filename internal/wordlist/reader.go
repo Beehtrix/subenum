@@ -159,6 +159,12 @@ type Prepared struct {
 	// scope, when set, makes the entries full host names (-hosts, #351): a
 	// target uses only the names under it, and none of the others.
 	scope map[string]struct{}
+	// byOwner holds, per LimitTo target, the indexes of the entries it owns,
+	// and outside counts the entries no target owns. LimitTo fills both in
+	// one pass, so selecting every target's names is linear in the names,
+	// not names x targets (#465).
+	byOwner map[string][]uint32
+	outside int
 }
 
 // LimitTo makes p a list of full host names for these targets (-hosts,
@@ -169,6 +175,14 @@ func (p *Prepared) LimitTo(targets []string) {
 	p.scope = make(map[string]struct{}, len(targets))
 	for _, t := range targets {
 		p.scope[strings.ToLower(strings.TrimSuffix(t, "."))] = struct{}{}
+	}
+	p.byOwner, p.outside = make(map[string][]uint32, len(targets)), 0
+	for i, entry := range p.entries {
+		if o := p.owner(entry); o != "" {
+			p.byOwner[o] = append(p.byOwner[o], uint32(i)) //nolint:gosec // entries are indexed by uint32 (entryIndex)
+		} else {
+			p.outside++
+		}
 	}
 }
 
@@ -190,23 +204,15 @@ func (p *Prepared) owner(name string) string {
 // Outside counts the distinct names of a LimitTo list that are under none
 // of its targets.
 func (p *Prepared) Outside() int {
-	n := 0
-	for _, entry := range p.entries {
-		if p.owner(entry) == "" {
-			n++
-		}
-	}
-	return n
+	return p.outside
 }
 
 // under is For for a LimitTo list.
 func (p *Prepared) under(domain string) (entries []string, duplicates, skipped int) {
 	limit := maxNameLen - 1 - len(domain)
 	skipped = p.invalid
-	for i, entry := range p.entries {
-		if p.owner(entry) != domain {
-			continue
-		}
+	for _, i := range p.byOwner[domain] {
+		entry := p.entries[i]
 		prefix := entry[:len(entry)-len(domain)-1]
 		if len(prefix) > limit {
 			skipped += int(p.counts[i])

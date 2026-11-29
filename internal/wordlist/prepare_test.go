@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -185,5 +186,60 @@ func BenchmarkFor1M(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		p.For("example.com")
+	}
+}
+
+// BenchmarkHostsManyTargets measures selecting every target's names from a
+// -hosts list under -dL (#465): 200k names spread over 2000 targets. Each
+// For walks only its own target's names, so the whole selection is linear
+// in the names rather than names x targets.
+func BenchmarkHostsManyTargets(b *testing.B) {
+	const targets, perTarget = 2000, 100
+	lines := make([]string, 0, targets*perTarget)
+	roots := make([]string, targets)
+	for t := range targets {
+		roots[t] = fmt.Sprintf("t%d.example", t)
+		for n := range perTarget {
+			lines = append(lines, fmt.Sprintf("h%d.%s", n, roots[t]))
+		}
+	}
+	p := Prepare(lines)
+	b.ReportAllocs()
+	for b.Loop() {
+		p.LimitTo(roots)
+		for _, r := range roots {
+			p.For(r)
+		}
+	}
+}
+
+// TestLimitToBuckets covers #465: with names spread over many targets, each
+// target gets exactly its own names, and Outside counts the rest.
+func TestLimitToBuckets(t *testing.T) {
+	var lines []string
+	for t := range 50 {
+		for n := range 3 {
+			lines = append(lines, fmt.Sprintf("h%d.t%d.example", n, t))
+		}
+	}
+	lines = append(lines, "stray.other.test", "h0.t0.example")
+	p := Prepare(lines)
+	roots := make([]string, 50)
+	for i := range roots {
+		roots[i] = fmt.Sprintf("t%d.example", i)
+	}
+	p.LimitTo(roots)
+	for i, r := range roots {
+		got, dup, _ := p.For(r)
+		want := []string{"h0", "h1", "h2"}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: entries %q, want %q", r, got, want)
+		}
+		if wantDup := map[bool]int{true: 1, false: 0}[i == 0]; dup != wantDup {
+			t.Errorf("%s: duplicates %d, want %d", r, dup, wantDup)
+		}
+	}
+	if n := p.Outside(); n != 1 {
+		t.Errorf("Outside = %d, want 1", n)
 	}
 }

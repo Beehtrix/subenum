@@ -132,6 +132,23 @@ flowchart LR
 **Prerequisites:** Go 1.26+ &middot; Git &middot; Make _(optional)_ &middot; Docker _(optional)_
 
 <details>
+<summary><strong>Homebrew (macOS, Linux) and Scoop (Windows)</strong></summary>
+
+```bash
+brew tap TMHSDigital/subenum https://github.com/TMHSDigital/subenum
+brew install TMHSDigital/subenum/subenum
+```
+
+```powershell
+scoop bucket add subenum https://github.com/TMHSDigital/subenum
+scoop install subenum/subenum
+```
+
+Both install the release archive for your platform, checked against its SHA-256 from the signed `checksums.txt`; Homebrew also installs the shell completions and the man page. The formula (`Formula/subenum.rb`) and manifest (`bucket/subenum.json`) are updated by the release job for every stable release, and `brew upgrade` / `scoop update subenum` pick up the new version.
+
+</details>
+
+<details>
 <summary><strong>go install</strong></summary>
 
 ```bash

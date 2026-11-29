@@ -510,6 +510,61 @@ jobs:
         pwsh -NoProfile -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$RUNNER_TEMP/completions/subenum.ps1', [ref]\$null, [ref]\$e); if (\$e) { \$e; exit 1 }"
         test -z "$(groff -man -ww -z "$RUNNER_TEMP/man/subenum.1" 2>&1)"
 
+  # Installs the committed Homebrew formula and Scoop manifest (#62) from this
+  # checkout, the way a user would from the repository, and runs the binary,
+  # so a broken manifest or generator shows up before a release rewrites them.
+  packages:
+    timeout-minutes: 20
+    needs: build
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+
+    - name: Generator matches the committed manifests
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        tag=$(sed -n 's/^  version "\(.*\)"$/v\1/p' Formula/subenum.rb)
+        gh release download "$tag" --repo "${GITHUB_REPOSITORY}" -p checksums.txt -D "${RUNNER_TEMP}"
+        .github/scripts/package-manifests.sh "$tag" "${RUNNER_TEMP}/checksums.txt"
+        git diff --exit-code -- Formula bucket
+
+    - name: brew install
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        set -euo pipefail
+        brew tap TMHSDigital/subenum "file://${GITHUB_WORKSPACE}"
+        brew install TMHSDigital/subenum/subenum
+        subenum -version
+        subenum -simulate -seed 1 -w examples/sample_wordlist.txt example.com > /dev/null
+        test -f "$(brew --prefix)/share/man/man1/subenum.1"
+
+    - name: scoop install
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        Invoke-Expression "& {$(Invoke-RestMethod https://get.scoop.sh)} -RunAsAdmin"
+        $env:PATH = "$env:USERPROFILE\scoop\shims;$env:PATH"
+        scoop bucket add subenum $env:GITHUB_WORKSPACE
+        scoop install subenum/subenum
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        subenum -version
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+
   # Builds and publishes a release from a v* tag with GoReleaser (#61):
   # static binaries (#46), archives with LICENSE/README/CHANGELOG,
   # checksums.txt, SBOMs, a keyless cosign signature over the checksums, and
@@ -602,6 +657,41 @@ jobs:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       shell: bash
       run: gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false
+
+    # The Homebrew formula and Scoop manifest live in this repository (#62)
+    # and point at the release's archives, so they are written only once the
+    # release is public. GITHUB_TOKEN pushes do not start workflows, so this
+    # commit does not run CI again. A failure is a warning: the release is
+    # already out, and the step can be rerun or the script run by hand.
+    - name: Update Homebrew and Scoop manifests
+      continue-on-error: true
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        cp dist/checksums.txt "${RUNNER_TEMP}/checksums.txt"
+        git fetch --no-tags origin main
+        git checkout -B package-manifests origin/main
+        .github/scripts/package-manifests.sh "${GITHUB_REF_NAME}" "${RUNNER_TEMP}/checksums.txt"
+        git add Formula/subenum.rb bucket/subenum.json
+        if git diff --cached --quiet; then
+          echo "Manifests already up to date."
+          exit 0
+        fi
+        git -c user.name="github-actions[bot]" \
+          -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+          commit -m "Update Homebrew and Scoop manifests for ${GITHUB_REF_NAME}"
+        remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+        for attempt in 1 2 3; do
+          if git push "$remote" HEAD:main; then
+            exit 0
+          fi
+          git fetch --no-tags origin main
+          git rebase origin/main
+        done
+        echo "could not push the manifests to main" >&2
+        exit 1
 
     # pages.yml has a `release: published` trigger, but GitHub does not start a
     # workflow for an event caused by GITHUB_TOKEN, so a GoReleaser publish

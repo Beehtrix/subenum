@@ -18,6 +18,16 @@ With Go 1.26 or newer:
 go install github.com/TMHSDigital/subenum@latest
 ```
 
+With Homebrew (macOS, Linux) or Scoop (Windows):
+
+```bash
+brew tap TMHSDigital/subenum https://github.com/TMHSDigital/subenum
+brew install TMHSDigital/subenum/subenum
+
+scoop bucket add subenum https://github.com/TMHSDigital/subenum
+scoop install subenum/subenum
+```
+
 Or download a static [release binary](https://github.com/TMHSDigital/subenum/releases/latest) for Linux, macOS, Windows or FreeBSD, or run the container image:
 
 ```bash

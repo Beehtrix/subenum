@@ -308,3 +308,36 @@ func TestE2EPTRMaxDuration(t *testing.T) {
 		t.Errorf("ptr_addresses %d, want fewer than 3 asked", ts.PTRAddresses)
 	}
 }
+
+// TestE2EResolverListInline covers #491: -r takes a comma-separated list
+// when no file has that name, and a file named like an address is still
+// read as a file.
+func TestE2EResolverListInline(t *testing.T) {
+	zone := (&ptrTrioZone{}).answer
+	trusted, a, b := dnstest.Start(t, zone), dnstest.Start(t, zone), dnstest.Start(t, zone)
+	run := func(r string) (int, string) {
+		t.Helper()
+		args := append(localArgs("-dns-server", trusted.Addr, "-type", "A", "-progress=false", "-r", r,
+			"-w", writeFile(t, "wl.txt", "trio\n")), "example.com")
+		return runCLIMergedWith(t, runArgs{args: args})
+	}
+	if code, out := run(a.Addr + ", " + b.Addr); code != exitOK || !strings.Contains(out, "Resolver pool: 2 resolvers") {
+		t.Errorf("inline list: exit %d, want a two-member pool\n%s", code, out)
+	}
+	if code, out := run(a.Addr); code != exitOK || !strings.Contains(out, "Resolver pool: 1 resolvers") {
+		t.Errorf("a single address: exit %d, want a one-member pool\n%s", code, out)
+	}
+
+	// A file whose name is an address is read as the file it is.
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("127.0.0.1", []byte(a.Addr+"\n"+b.Addr+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := run("127.0.0.1"); code != exitOK || !strings.Contains(out, "Resolver pool: 2 resolvers") {
+		t.Errorf("file named 127.0.0.1: exit %d, want its two lines read\n%s", code, out)
+	}
+	if code, out := run("no-such-file.txt"); code != exitFailure || !strings.Contains(out, "reading -r resolver list") {
+		t.Errorf("missing file: exit %d, want the read error\n%s", code, out)
+	}
+}

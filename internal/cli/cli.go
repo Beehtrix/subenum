@@ -283,7 +283,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.String("resume", "", "Resume a run that was interrupted, ran out of -max-duration or was aborted, from its state file (no other arguments but the pacing flags -rate, -rate-per-resolver, -t, -timeout, -attempts, -auto-rate, -no-abort and -max-duration)")
 	fs.StringVar(&f.diff, "diff", "", "Previous results file (any -format); report only names added or removed since then, and exit 4 when there are changes")
 	fs.BoolVar(&f.diffRecords, "diff-records", false, "With -diff, also report names whose records changed (a re-pointed CNAME, moved addresses), compared over the -type record types; needs a json, jsonl or csv -diff file")
-	fs.StringVar(&f.resolvers, "r", "", "File of resolvers (ip[:port], tls://host[:port] or https://host/path, one per line) to spread queries over; every hit is re-validated against -dns-server")
+	fs.StringVar(&f.resolvers, "r", "", "File of resolvers (ip[:port], tls://host[:port] or https://host/path, one per line), or a comma-separated list of them, to spread queries over; every hit is re-validated against -dns-server")
 	fs.IntVar(&f.ratePerRes, "rate-per-resolver", 0, "With -r, max DNS queries per second sent to each pool resolver; -rate still caps the total (0 = unlimited)")
 	fs.Usage = func() {
 		w := fs.Output()
@@ -521,10 +521,13 @@ func loadPool(f cliFlags, in *runtimeInputs, out *output.Writer) (*dns.Pool, int
 		out.Info("%s", report.SimulationNote("-r is", false))
 		return nil, exitOK
 	}
-	lines, err := in.readLines(f.resolvers)
-	if err != nil {
-		out.Error("reading -r resolver list: %v", err)
-		return nil, exitFailure
+	lines, inline := inlineResolvers(f.resolvers)
+	if !inline {
+		var err error
+		if lines, err = in.readLines(f.resolvers); err != nil {
+			out.Error("reading -r resolver list: %v", err)
+			return nil, exitFailure
+		}
 	}
 	pool, err := dns.NewPoolFromLines(lines, time.Duration(f.timeoutMs)*time.Millisecond, f.ratePerRes)
 	if errors.Is(err, dns.ErrNoResolvers) {
@@ -536,6 +539,27 @@ func loadPool(f cliFlags, in *runtimeInputs, out *output.Writer) (*dns.Pool, int
 	}
 	out.Info("Resolver pool: %d resolvers; every hit is re-validated against %s", pool.Size(), dns.DisplayServer(f.dnsServer))
 	return pool, exitOK
+}
+
+// inlineResolvers returns the resolvers of a -r value that is a list rather
+// than a file (#491): no file of that name exists, and the value holds a
+// comma or is a single resolver address itself (1.1.1.1, tls://9.9.9.9). A
+// file always wins, so existing names keep working; anything else is read
+// as a file, and a missing one is reported as before.
+func inlineResolvers(v string) ([]string, bool) {
+	if v == "" || v == wordlist.Stdin {
+		return nil, false
+	}
+	if _, err := os.Stat(v); err == nil {
+		return nil, false
+	}
+	parts := strings.Split(v, ",")
+	if len(parts) == 1 {
+		if _, err := dns.ParseResolverList(parts); err != nil {
+			return nil, false
+		}
+	}
+	return parts, true
 }
 
 // logPoolHealth prints each pool resolver's accounting at the end of a run.

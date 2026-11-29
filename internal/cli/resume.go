@@ -441,7 +441,11 @@ func inputDigests(f cliFlags) (map[string]string, error) {
 	if readsPermuteWords(f) {
 		words = append(words, f.permuteWords.paths...)
 	}
-	paths := slices.Concat(words, []string{f.hostsFile, f.domainList, f.excludeFile, f.resolvers, simZone, f.seedsFile, f.diff})
+	resolvers := f.resolvers
+	if _, inline := inlineResolvers(resolvers); inline {
+		resolvers = "" // a list on the command line, not a file (#491)
+	}
+	paths := slices.Concat(words, []string{f.hostsFile, f.domainList, f.excludeFile, resolvers, simZone, f.seedsFile, f.diff})
 	for _, p := range paths {
 		d, err := fileDigest(p)
 		if err != nil {

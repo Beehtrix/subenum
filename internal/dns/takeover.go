@@ -62,6 +62,17 @@ var builtinProviders = TakeoverProviders{
 	{Suffix: ".canny.io", Name: "canny"},
 	{Suffix: ".animaapp.io", Name: "anima"},
 	{Suffix: ".trydiscourse.com", Name: "discourse"},
+	// Marked Vulnerable on can-i-take-over-xyz, with the discussion issue
+	// there (#449).
+	{Suffix: ".airee.ru", Name: "airee"},                    // issues/104
+	{Suffix: ".furyns.com", Name: "gemfury"},                // issues/154
+	{Suffix: ".helprace.com", Name: "helprace"},             // issues/115
+	{Suffix: ".launchrock.com", Name: "launchrock"},         // issues/74
+	{Suffix: ".s.strikinglydns.com", Name: "strikingly"},    // issues/58
+	{Suffix: ".surveysparrow.com", Name: "surveysparrow"},   // issues/281
+	{Suffix: ".read.uberflip.com", Name: "uberflip"},        // issues/150
+	{Suffix: ".stats.uptimerobot.com", Name: "uptimerobot"}, // issues/45
+	{Suffix: ".worksites.net", Name: "worksites"},           // issues/142
 }
 
 // DefaultTakeoverProviders returns a copy of the built-in list.

@@ -86,8 +86,11 @@ command line's `-permute` does: it tests variants of the names found (`api`
 suggests `api-dev`, `dev-api`, `api2`) that the scan did not already test,
 within what the scan left of `max_queries` and `-max-duration`. Its finds join
 `results`, and the report's `permutation` gives its `candidates`, `tested`,
-`found`, `skipped_by_cap` and its own `verdict` and `reason`. A scan that
-spent the whole budget leaves the pass `degraded` with every variant skipped.
+`found`, `skipped_by_cap` and its own `verdict` and `reason`. Only as many
+variants are built as the budget left can test (at most 1,000,000), so
+`candidates` is at most that many and the `reason` says when the names gave
+more. A scan that spent the whole budget leaves the pass `degraded` with every
+variant skipped.
 
 ## Running it
 

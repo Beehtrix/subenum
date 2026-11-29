@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/libhook"
 	"github.com/TMHSDigital/subenum/internal/mcp"
+	"github.com/TMHSDigital/subenum/internal/permute"
 	"github.com/TMHSDigital/subenum/internal/scan"
 	"github.com/TMHSDigital/subenum/pkg/subenum"
 )
@@ -179,14 +183,18 @@ func permutationPass(ctx context.Context, cfg subenum.Config, report *mcpReport,
 			tested[rel] = true
 		}
 	}
-	var words []string
-	for _, w := range subenum.Permutations(seeds, nil) {
-		if !tested[w] {
-			words = append(words, w)
-		}
-	}
-	p.Candidates = len(words)
 	budget := cfg.MaxQueries - int(report.stats.Total())
+	// Built only as far as the pass can test them, and never past the CLI's
+	// MaxPermutations: every result is a seed, so a large zone would
+	// otherwise build millions of variants for a small budget (#484). The
+	// generator stops in its usual order, so the same variants are tested.
+	limit := candidates.MaxPermutations
+	if cfg.MaxQueries > 0 && budget > 0 {
+		limit = min(limit, budget)
+	}
+	set, capped := permute.GenerateSet(seeds, permute.Words, tested, limit)
+	words := slices.Sorted(maps.Keys(set))
+	p.Candidates = len(words)
 	left := cfg.MaxDuration - elapsed
 	switch {
 	case len(words) == 0:
@@ -226,6 +234,9 @@ func permutationPass(ctx context.Context, cfg subenum.Config, report *mcpReport,
 	}
 	p.Tested, p.Skipped = pr.stats.Total(), pr.Skipped
 	p.Verdict, p.Reason, p.Error = pr.Verdict, pr.Reason, pr.Error
+	if capped {
+		p.Reason += fmt.Sprintf("; the found names give more variants than the %d built, which is all max_queries left room for (or the limit of %d)", len(words), candidates.MaxPermutations)
+	}
 	return p
 }
 

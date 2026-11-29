@@ -90,10 +90,11 @@ func TestMCPScanPermute(t *testing.T) {
 		t.Errorf("max_queries spent by the scan: %+v, want every variant skipped and degraded", p)
 	}
 
-	// Part of the budget left: the pass tests that many.
+	// Part of the budget left: the pass builds and tests only that many
+	// variants of the many the found names give, and says so (#484).
 	r = callReport(t, call(`{"domain": "example.test", "words": ["api", "www"], "types": ["A"], "permute": true, "max_queries": 5}`))
-	if p := r.Permutation; p == nil || p.Tested != 3 || p.Skipped != int64(p.Candidates)-3 {
-		t.Errorf("max_queries 5: %+v, want 3 variants tested and the rest skipped", p)
+	if p := r.Permutation; p == nil || p.Tested != 3 || p.Candidates != 3 || !strings.Contains(p.Reason, "more variants than the 3 built") {
+		t.Errorf("max_queries 5: %+v, want 3 variants built and tested, and the cap in the reason", p)
 	}
 }
 

@@ -85,3 +85,34 @@ func TestE2ELabDanglingCNAME(t *testing.T) {
 		t.Errorf("without CNAME: exit %d, blog reported %v, want it found through its alias", code, ok)
 	}
 }
+
+// TestE2ELabSRV covers #451 on the built-in Lab 11: -srv finds the three SRV
+// services a host-name wordlist misses, labelled srv, and flags the
+// autodiscover record whose target is gone as dangling-srv.
+func TestE2ELabSRV(t *testing.T) {
+	t.Parallel()
+	wl := writeFile(t, "w.txt", "www\n")
+	args := append([]string{"-simulate-zone", "lab11", "-w", wl, "-type", "A,SRV", "-format", "jsonl", "-progress=false", "-rate", "200"}, labTimingArgs...)
+	code, out := runCLIMerged(t, append(args, "-srv", "lab.example")...)
+	got := seenResults(t, lastJSONLines(out))
+	want := map[string]string{
+		"_sip._tcp.lab.example":          "",
+		"_ldap._tcp.lab.example":         "",
+		"_autodiscover._tcp.lab.example": "dangling-srv",
+	}
+	for name, hint := range want {
+		r, ok := got[name]
+		if !ok || r.Takeover != hint || strings.Join(r.Sources, ",") != "srv" {
+			t.Errorf("%s = %+v (found %v), want sources [srv] and takeover_candidate %q", name, r, ok, hint)
+		}
+	}
+	if code != exitOK {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+
+	code, out = runCLIMerged(t, append(args, "lab.example")...)
+	got = seenResults(t, lastJSONLines(out))
+	if _, ok := got["_sip._tcp.lab.example"]; code != exitOK || ok || len(got) != 1 {
+		t.Errorf("without -srv: exit %d, results %v, want www alone", code, got)
+	}
+}

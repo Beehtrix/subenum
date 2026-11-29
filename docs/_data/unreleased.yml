@@ -9,6 +9,7 @@ flags: []
 # new values of a flag that is itself released, as flag=VALUE (#306)
 values:
   - simulate-zone=lab10
+  - simulate-zone=lab11
 # action.yml inputs and outputs
 action: []
 # pkg/subenum identifiers

@@ -1,0 +1,15 @@
+# Lab 11: SRV records and a dangling SRV target. A host-name wordlist never
+# finds services: their SRV records live at names such as _sip._tcp. Here
+# the voice service and the directory point at hosts in the zone, while the
+# mail clients' autodiscover record still names a hosted mail service that
+# was cancelled: whoever takes that host name receives the clients' logins.
+# Run:
+#   subenum -simulate-zone lab11 -srv -type A,SRV -format jsonl lab.example
+# Then run it again without -srv and compare.
+@                  A    192.0.2.1
+www                A    192.0.2.10
+sip                A    192.0.2.20
+dc1                A    192.0.2.30
+_sip._tcp          SRV  10 60 5060 sip
+_ldap._tcp         SRV  0 100 389 dc1
+_autodiscover._tcp SRV  0 0 443 autodiscover.old-mail-host.example.

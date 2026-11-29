@@ -337,6 +337,43 @@ as they would on the real providers.
 
 </details>
 
+## Lab 11: SRV records and a dangling SRV target{% include unreleased.html value="simulate-zone=lab11" %}
+
+```bash
+subenum -simulate-zone lab11 -type A,SRV -format jsonl lab.example
+subenum -simulate-zone lab11 -srv -type A,SRV -format jsonl lab.example
+```
+
+An SRV record names the host and port a service runs on, and it lives at a
+service name such as `_sip._tcp`, not at a host name, so a host-name wordlist
+never finds it. `-srv` adds about 50 common service names to every target.
+Here the voice service (`_sip._tcp`) and the directory (`_ldap._tcp`) point at
+hosts in the zone, while the mail clients' autodiscover record still names a
+hosted mail service that was cancelled.
+
+1. What does the second run find that the first does not, and what are its
+   `sources`?
+2. Which service is a `takeover_candidate`, and why does that matter?
+3. What happens if you run the second command with `-type A` instead of
+   `-type A,SRV`?
+
+<details markdown="1">
+<summary>Answers</summary>
+
+1. `_sip._tcp`, `_ldap._tcp` and `_autodiscover._tcp`, each with
+   `"sources":["srv"]`: they came from the built-in service list, not the
+   wordlist. Their records read `<priority> <weight> <port> <target>`, such as
+   `10 60 5060 sip.lab.example`.
+2. `_autodiscover._tcp` is `dangling-srv`: its target,
+   `autodiscover.old-mail-host.example`, does not exist. Whoever registers it
+   receives the mail clients' autodiscover requests, and with them their
+   logins.
+3. subenum refuses to start (usage error, exit 2) and asks you to add `SRV`
+   to `-type`: the service names have SRV records only, so their A lookups
+   would all end NXDOMAIN and the pass would find nothing.
+
+</details>
+
 ## Writing your own scenario
 
 A scenario is a plain text file. Names are relative to the domain you scan,

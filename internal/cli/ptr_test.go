@@ -341,3 +341,39 @@ func TestE2EResolverListInline(t *testing.T) {
 		t.Errorf("missing file: exit %d, want the read error\n%s", code, out)
 	}
 }
+
+// TestResumeStateIsChecked: a resume state is input like any other file. A
+// pending name outside the target or excluded is not looked up, and a
+// restored result that is not a name under the target, or a record value
+// subenum would never have written, is dropped with a warning.
+func TestResumeStateIsChecked(t *testing.T) {
+	t.Parallel()
+	z := &ptrZone{seen: map[string]int{}}
+	srv := dnstest.Start(t, z.answer)
+	wl := writeFile(t, "wl.txt", "www\n")
+	args := append(localArgs("-dns-server", srv.Addr, "-type", "A,TXT", "-progress=false", "-format", "jsonl", "-w", wl,
+		"-retry-inconclusive", "-exclude", "secret.example.com"), "example.com")
+	res := func(name string, recs ...dns.Record) output.Result {
+		r := output.Result{Sources: []string{"wordlist"}}
+		r.Subdomain, r.Records = name, recs
+		return r
+	}
+	good := res("www.example.com", dns.Record{Type: "A", Value: "192.0.2.10"}, dns.Record{Type: "TXT", Value: "x\x1b[2Jy"})
+	st := resumeState{Args: args, Targets: []resumeTarget{{Domain: "example.com", RootDone: 0, Total: 1,
+		Results: []output.Result{good, res("evil.other.test"), res("bad\x1b.example.com")},
+		Pending: []savedPending{{Name: "victim.other.test", Outcome: "timeout"}, {Name: "secret.example.com", Outcome: "timeout"}},
+	}}}
+	code, out := runCLIMergedWith(t, runArgs{args: []string{"-resume", writeState(t, st)}})
+	if code != exitOK || !strings.Contains(out, "Warning: dropped 5 entries of the resume state") {
+		t.Errorf("exit %d, want the dropped entries reported\n%s", code, out)
+	}
+	if strings.Contains(out, "\x1b") || strings.Contains(out, "evil.other.test") {
+		t.Errorf("a dropped entry reached the output:\n%q", out)
+	}
+	if z.asked("victim.other.test", dnsmessage.TypeA) != 0 || z.asked("secret.example.com", dnsmessage.TypeA) != 0 {
+		t.Error("a pending name outside the target or excluded was looked up")
+	}
+	if got := seenResults(t, lastJSONLines(out)); len(got["www.example.com"].Records) != 1 {
+		t.Errorf("www records %v, want the A record alone", got["www.example.com"].Records)
+	}
+}

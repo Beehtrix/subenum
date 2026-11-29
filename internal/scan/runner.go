@@ -381,6 +381,11 @@ func Run(ctx context.Context, cfg Config, events chan<- Event) {
 		// (#315). Their first outcome is in that part's counters, so a
 		// recovery here moves it in this part's, which the merge sums.
 		for _, p := range cfg.RetryPrior {
+			// Only names this scan could have tested: under its domain
+			// and in scope.
+			if !strings.HasSuffix(p.Name, "."+cfg.Domain) || cfg.scope.excluded(p.Name) {
+				continue
+			}
 			st.pending.add(pendingLookup{name: p.Name, root: -1, outcome: p.Outcome, prior: true})
 		}
 	}

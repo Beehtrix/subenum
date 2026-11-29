@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-11-29
+
 ### Added
 - Lab 10, a dangling CNAME (`-simulate-zone lab10`): two aliases for deleted apps on Heroku and GitHub Pages are flagged `dangling:heroku` and `dangling:github-pages` with `-type A,CNAME`, a third to a gone host on no known provider is plain `dangling`, and a working alias has no hint. Built-in scenarios are now listed by lab number (#450).
 - Lab 11, SRV records (`-simulate-zone lab11`): `-srv -type A,SRV` finds three services a host-name wordlist misses, and flags the autodiscover record whose target host is gone as `dangling-srv` (#451).
@@ -31,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A CSV `-diff` baseline no longer reports a TXT value starting with `=`, `+`, `-`, `@`, a tab or a carriage return as changed on every `-diff-records` run: the formula guard's leading `'` is removed when the file is read back. A CSV value starting with `'` now gets the guard too, so every value reads back exactly (#479).
 - The five wildcard probes each scan pass sends before it starts now go out together, so a pass waits one round trip for them instead of five (#464).
 - `-hosts` with `-dL` no longer walks the whole host list once per target: the names are sorted by target once, so a list of 200,000 names over 2,000 targets is split in about 11 ms instead of about 9 s of CPU before and between targets (#465).
+
+### Security
+- Names and values that come from outside are checked before they are used or printed: owner names from a zone transfer and name server hosts from a delegation answer are kept only when they are host names; `-diff` baseline records only when their type is one subenum looks up and their value is printable; and a `-resume` state only for names under their target and in scope, with records and markers subenum writes (what is dropped is counted in one warning).
 
 ## [0.12.0] - 2026-11-29
 
@@ -507,7 +512,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS resolution with configurable timeout
 - Command-line flags for wordlist, concurrency, and timeout
 
-[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/TMHSDigital/subenum/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/TMHSDigital/subenum/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/TMHSDigital/subenum/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/TMHSDigital/subenum/compare/v0.9.0...v0.10.0

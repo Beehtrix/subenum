@@ -106,3 +106,33 @@ func TestReadDelegationRejectsForeignReply(t *testing.T) {
 		}
 	}
 }
+
+// TestReadDelegationKeepsOnlyHostNames: an NS host that is not a valid
+// host name (control bytes, spaces) is dropped; valid ones are kept.
+func TestReadDelegationKeepsOnlyHostNames(t *testing.T) {
+	const id, name = 0x4243, "old.example.com"
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: id, Response: true})
+	if err := b.StartQuestions(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Question(dnsmessage.Question{Name: dnsmessage.MustNewName(name + "."), Type: dnsmessage.TypeNS, Class: dnsmessage.ClassINET}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.StartAuthorities(); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"ns1.gone.example.net.", "bad\x1b[31m.example.net.", "two words.example.net.", "line\nbreak.example.net."} {
+		h := dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName(name + "."), Type: dnsmessage.TypeNS, Class: dnsmessage.ClassINET, TTL: 60}
+		if err := b.NSResource(h, dnsmessage.NSResource{NS: dnsmessage.MustNewName(host)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	msg, err := b.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts, err := readDelegation(msg, id, name)
+	if err != nil || !slices.Equal(hosts, []string{"ns1.gone.example.net"}) {
+		t.Errorf("hosts %q, err %v; want only the valid host name", hosts, err)
+	}
+}

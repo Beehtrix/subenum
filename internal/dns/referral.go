@@ -100,8 +100,10 @@ func readDelegation(msg []byte, id uint16, name string) ([]string, error) {
 		if err != nil {
 			return err
 		}
+		// A host name from the scanned zone is kept only when it is a
+		// valid host name, as CNAME and HTTPS targets are.
 		host := strings.ToLower(strings.TrimSuffix(r.NS.String(), "."))
-		if host != "" && !slices.Contains(hosts, host) {
+		if host != "" && validTarget(host) && !slices.Contains(hosts, host) {
 			hosts = append(hosts, host)
 		}
 		return nil

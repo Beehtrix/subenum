@@ -539,7 +539,7 @@ jobs:
         set -euo pipefail
         tag=$(sed -n 's/^  version "\(.*\)"$/v\1/p' Formula/subenum.rb)
         gh release download "$tag" --repo "${GITHUB_REPOSITORY}" -p checksums.txt -D "${RUNNER_TEMP}"
-        .github/scripts/package-manifests.sh "$tag" "${RUNNER_TEMP}/checksums.txt"
+        bash .github/scripts/package-manifests.sh "$tag" "${RUNNER_TEMP}/checksums.txt"
         git diff --exit-code -- Formula bucket
 
     - name: brew install
@@ -559,11 +559,15 @@ jobs:
       run: |
         Invoke-Expression "& {$(Invoke-RestMethod https://get.scoop.sh)} -RunAsAdmin"
         $env:PATH = "$env:USERPROFILE\scoop\shims;$env:PATH"
-        scoop bucket add subenum $env:GITHUB_WORKSPACE
-        scoop install subenum/subenum
+        # scoop bucket add takes only a Git URL, not a checkout path, so
+        # install from the bucket's manifest file directly.
+        scoop install "$env:GITHUB_WORKSPACE\bucket\subenum.json"
         if ($LASTEXITCODE -ne 0) { exit 1 }
-        subenum -version
+        $out = subenum -version
         if ($LASTEXITCODE -ne 0) { exit 1 }
+        $out
+        $want = (Get-Content bucket\subenum.json -Raw | ConvertFrom-Json).version
+        if ("$out" -notmatch [regex]::Escape($want)) { Write-Error "want version $want"; exit 1 }
 
   # Builds and publishes a release from a v* tag with GoReleaser (#61):
   # static binaries (#46), archives with LICENSE/README/CHANGELOG,
@@ -673,7 +677,7 @@ jobs:
         cp dist/checksums.txt "${RUNNER_TEMP}/checksums.txt"
         git fetch --no-tags origin main
         git checkout -B package-manifests origin/main
-        .github/scripts/package-manifests.sh "${GITHUB_REF_NAME}" "${RUNNER_TEMP}/checksums.txt"
+        bash .github/scripts/package-manifests.sh "${GITHUB_REF_NAME}" "${RUNNER_TEMP}/checksums.txt"
         git add Formula/subenum.rb bucket/subenum.json
         if git diff --cached --quiet; then
           echo "Manifests already up to date."

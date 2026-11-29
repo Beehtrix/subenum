@@ -251,8 +251,8 @@ func usesPins(text string) map[string][]string {
 }
 
 // TestDocsActionPinsMatchWorkflows keeps the example workflows in the docs on
-// the action SHAs the repo itself runs. Dependabot bumps the workflows and
-// action.yml but never reads Markdown, so a copied example would otherwise
+// the action SHAs the repo itself runs. Bumping a pin in the workflows or
+// action.yml without the docs would leave a copied example to
 // start on an old release (#366).
 func TestDocsActionPinsMatchWorkflows(t *testing.T) {
 	sources, err := filepath.Glob(filepath.Join(".github", "workflows", "*.y*ml"))

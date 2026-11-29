@@ -8,8 +8,8 @@ on:
     branches: [ "main" ]
 
 # GoReleaser builds, signs and uploads releases, so it is pinned like every
-# other tool here rather than floating on "~> v2" (#324). Dependabot does not
-# read action inputs: to bump it, change this one line after checking the
+# other tool here rather than floating on "~> v2" (#324). Like every pin here,
+# it is bumped by hand: change this one line after checking the
 # GoReleaser release notes; the release-snapshot job runs the new version on
 # that push, before any tag uses it.
 env:

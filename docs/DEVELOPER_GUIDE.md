@@ -75,7 +75,6 @@ subenum/
 │   ├── CODE_OF_CONDUCT.md      # Contributor Covenant v2.1
 │   ├── CONTRIBUTING.md         # Points to docs/CONTRIBUTING.md
 │   ├── FUNDING.yml
-│   ├── dependabot.yml          # Automated dependency updates
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── data/
 │   ├── subdomains-5k.txt       # Bundled default wordlist, embedded by data.go
@@ -334,7 +333,7 @@ into every binary. Direct third-party deps:
 
 Keep these on versions whose `go` directive is at most the module's `go
 1.26.0`. Check the `go` line of a new release before taking it (`go mod
-download -json <module>@<version>` names its go.mod); Dependabot skips
+download -json <module>@<version>` names its go.mod); skip
 lipgloss v2.1.0, the one release that needed Go 1.26.7.
 
 If you need to add a further dependency:

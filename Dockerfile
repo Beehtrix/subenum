@@ -1,5 +1,5 @@
 # Builder uses a current, supported Go toolchain (go.mod 1.26.0 is only the
-# minimum); Dependabot keeps both digests fresh. It runs on the build host's
+# minimum); bump both digests by hand. It runs on the build host's
 # platform and cross-compiles for the target, so multi-arch images (#40) need
 # no QEMU emulation.
 FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder

@@ -751,7 +751,7 @@ See [CONTRIBUTING.md](./docs/CONTRIBUTING.md) for the pull request workflow and 
 | Concurrency | goroutines &middot; channels &middot; `sync.WaitGroup` &middot; `sync.Mutex` |
 | TUI | Bubble Tea &middot; Bubbles (textinput, viewport, progress) &middot; Lip Gloss |
 | Infrastructure | Docker &middot; distroless static nonroot &middot; Make &middot; docker-compose |
-| CI/CD | GitHub Actions &middot; CodeQL &middot; Dependabot &middot; golangci-lint v2 |
+| CI/CD | GitHub Actions &middot; CodeQL &middot; golangci-lint v2 |
 | Quality | `go test -race` &middot; gosec &middot; govet &middot; staticcheck |
 
 ```
@@ -767,7 +767,6 @@ subenum/
 │   ├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, FUNDING.yml
 │   ├── ISSUE_TEMPLATE/         # bug_report.yml, feature_request.yml, config.yml
 │   ├── scripts/                # check-links.py, release-notes.sh
-│   ├── dependabot.yml
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── data/
 │   ├── subdomains-5k.txt       # Bundled default wordlist, embedded by data.go

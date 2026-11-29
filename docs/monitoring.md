@@ -108,7 +108,7 @@ jobs:
           sarif: takeovers.sarif
           fail-on: degraded
       - if: always() && hashFiles('takeovers.sarif') != ''
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: takeovers.sarif
           category: subenum
@@ -286,7 +286,7 @@ add it only once the pinned `SUBENUM_VERSION` does. The job needs
 ```yaml
       - name: Upload takeover candidates
         if: always() && hashFiles('takeovers.sarif') != ''
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: takeovers.sarif
           category: subenum

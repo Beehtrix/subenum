@@ -112,3 +112,32 @@ func TestE2EResumeStateFailures(t *testing.T) {
 		t.Errorf("the missing directory was created (err %v)", err)
 	}
 }
+
+// TestE2EResumeIgnoresUnreadWordFiles covers #480: a -recursive-w or
+// -permute-w default from the environment (or a config file) that the run
+// does not read (no -recursive, no permute pass) is neither required to save
+// the state nor checked on -resume.
+func TestE2EResumeIgnoresUnreadWordFiles(t *testing.T) {
+	dir := t.TempDir()
+	wl := filepath.Join(dir, "wl.txt")
+	perm := filepath.Join(dir, "perm.txt")
+	for p, body := range map[string]string{wl: "a\nb\nc\n", perm: "dev\n"} {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := filepath.Join(dir, "state.json")
+	missing := filepath.Join(dir, "missing.txt")
+	t.Setenv("SUBENUM_RECURSIVE_W", missing)
+	t.Setenv("SUBENUM_PERMUTE_W", perm)
+	_, out := runCLIMerged(t, expiredRunArgs(wl, "-state", state)...)
+	if !strings.Contains(out, "Saved resume state") || strings.Contains(out, "saving resume state") {
+		t.Fatalf("an unread -recursive-w that does not exist kept the state from being saved:\n%s", out)
+	}
+	if err := os.WriteFile(perm, []byte("staging\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := runCLIMerged(t, "-resume", state); code != exitOK || strings.Contains(out, "changed since the stopped run") {
+		t.Errorf("resume after an unread -permute-w changed: exit %d\n%s", code, out)
+	}
+}

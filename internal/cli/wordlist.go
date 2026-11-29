@@ -81,6 +81,25 @@ func (w *wordlistPaths) readsStdin() bool { return countStdin(w.paths) > 0 }
 // describe names the wordlists for notices: the paths, comma-separated.
 func (w *wordlistPaths) describe() string { return strings.Join(w.paths, ", ") }
 
+// readsWordlists reports whether the run reads its -w files: not under
+// -permute-only, which has no main pass (#376), nor -hosts, which reads full
+// host names instead (#351). The prepare functions and the resume state's
+// input digests share these guards, so a file the run skips is never
+// required or hashed (#480).
+func readsWordlists(f cliFlags) bool { return !f.permuteOnly && f.hostsFile == "" }
+
+// readsDeepWords reports whether the run reads its -recursive-w files: only
+// a recursive scan deeper than one level uses them (#403).
+func readsDeepWords(f cliFlags) bool {
+	return len(f.deepWords.paths) > 0 && f.recursive && f.depth >= 2
+}
+
+// readsPermuteWords reports whether the run reads its -permute-w files: only
+// when a permute pass runs (#376).
+func readsPermuteWords(f cliFlags) bool {
+	return len(f.permuteWords.paths) > 0 && (f.permute || f.seedsFile != "" || f.permuteOnly)
+}
+
 // prepareWordlist normalizes the lines of every -w file in order, or the
 // bundled list when -w is not set, as it reads them: the raw lines of a
 // multi-million-line list are never all held at once (#248).
@@ -144,7 +163,7 @@ func prepareFiles(paths []string, in *runtimeInputs) (*wordlist.Prepared, error)
 // scan tries below depth 1 (#403). Nil when the run has none, or is not
 // recursive, so each level tries the -w list.
 func prepareDeepWordlist(f cliFlags, in *runtimeInputs) (*wordlist.Prepared, error) {
-	if len(f.deepWords.paths) == 0 || !f.recursive || f.depth < 2 {
+	if !readsDeepWords(f) {
 		return nil, nil
 	}
 	return prepareFiles(f.deepWords.paths, in)
@@ -154,7 +173,7 @@ func prepareDeepWordlist(f cliFlags, in *runtimeInputs) (*wordlist.Prepared, err
 // combines with each seed name instead of the built-in list (#376). Nil
 // when the run has none, or runs no permute pass.
 func preparePermuteWords(f cliFlags, in *runtimeInputs) ([]string, error) {
-	if len(f.permuteWords.paths) == 0 || (!f.permute && f.seedsFile == "" && !f.permuteOnly) {
+	if !readsPermuteWords(f) {
 		return nil, nil
 	}
 	pr, err := prepareFiles(f.permuteWords.paths, in)

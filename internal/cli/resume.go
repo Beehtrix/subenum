@@ -428,7 +428,20 @@ func inputDigests(f cliFlags) (map[string]string, error) {
 	if _, ok := builtinLab(simZone); ok {
 		simZone = "" // compiled in, not a file; it does not move a saved position (#354)
 	}
-	paths := append(slices.Concat(f.wordlists.paths, f.deepWords.paths, f.permuteWords.paths), f.hostsFile, f.domainList, f.excludeFile, f.resolvers, simZone, f.seedsFile, f.diff)
+	// Only the word files the run reads: one it skips, such as a config
+	// file's -recursive-w default without -recursive, may be missing or
+	// changed without affecting the saved position (#480).
+	var words []string
+	if readsWordlists(f) {
+		words = append(words, f.wordlists.paths...)
+	}
+	if readsDeepWords(f) {
+		words = append(words, f.deepWords.paths...)
+	}
+	if readsPermuteWords(f) {
+		words = append(words, f.permuteWords.paths...)
+	}
+	paths := slices.Concat(words, []string{f.hostsFile, f.domainList, f.excludeFile, f.resolvers, simZone, f.seedsFile, f.diff})
 	for _, p := range paths {
 		d, err := fileDigest(p)
 		if err != nil {
@@ -449,7 +462,8 @@ func (st *resumeState) checkInputs(f cliFlags) error {
 		return err
 	}
 	for path, want := range st.Inputs {
-		if now[path] != want {
+		// A state from before #480 may list a word file this run skips.
+		if got, read := now[path]; read && got != want {
 			return fmt.Errorf("%s changed since the stopped run; start a new scan instead of resuming", path)
 		}
 	}

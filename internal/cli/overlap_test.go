@@ -206,3 +206,65 @@ func TestE2EResumeLeavesOutLookupFetchedAhead(t *testing.T) {
 		t.Errorf("the resumed run did not ask the source again (%d requests)", nextHits.Load())
 	}
 }
+
+// TestE2ERateDefersNextTargetTransfer covers #461: under -rate the next -dL
+// target's zone transfer is not fetched ahead beside the current target's
+// scan, whose own limiter would not pace it, so the combined wire rate stays
+// at -rate. Its passive sources still are, and the transfer runs when that
+// target starts.
+func TestE2ERateDefersNextTargetTransfer(t *testing.T) {
+	t.Parallel()
+	nextQueried := make(chan struct{})
+	var once sync.Once
+	var overlapped atomic.Bool
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if strings.HasSuffix(q.Name, "b.test") {
+			once.Do(func() { close(nextQueried) })
+		}
+		switch {
+		case q.Name == "www.a.test" && q.Type == dnsmessage.TypeA:
+			// Fetched ahead, b.test's name server lookup would arrive
+			// while this answer is held.
+			select {
+			case <-nextQueried:
+				overlapped.Store(true)
+			case <-time.After(500 * time.Millisecond):
+			}
+			return dnstest.Reply{A: []string{"192.0.2.1"}}
+		case q.Type == dnsmessage.TypeAXFR && q.Name == "b.test":
+			return dnstest.Reply{Transfer: []string{"zt.b.test"}}
+		case q.Type == dnsmessage.TypeAXFR:
+			return dnstest.Reply{Transfer: []string{"zt.a.test"}}
+		case q.Type == dnsmessage.TypeNS && (q.Name == "a.test" || q.Name == "b.test"):
+			return dnstest.Reply{NS: []string{"ns1." + q.Name}}
+		case strings.HasPrefix(q.Name, "ns1.") && q.Type == dnsmessage.TypeA:
+			return dnstest.Reply{A: []string{"127.0.0.1"}}
+		case q.Name == "a.test" || q.Name == "b.test" || strings.HasPrefix(q.Name, "ns1."):
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	ct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer ct.Close()
+	_, port, err := net.SplitHostPort(srv.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wl := writeFile(t, "wl.txt", "www\n")
+	dl := writeFile(t, "targets.txt", "a.test\nb.test\n")
+	args := localArgs("-axfr", "-ct", "-rate", "1000", "-dns-server", srv.Addr, "-type", "A", "-progress=false", "-w", wl, "-dL", dl)
+	code, out := runCLIMergedWith(t, runArgs{args: args, sourceURLs: map[string]string{"ct": ct.URL + "/"}, axfrPort: port})
+	if code != exitOK {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if overlapped.Load() {
+		t.Error("the next target's zone transfer was fetched ahead beside the scan under -rate")
+	}
+	header := strings.Index(out, "=== [2/2] b.test ===")
+	added := strings.Index(out, "Zone transfer: 1 names under b.test")
+	if header < 0 || added < header {
+		t.Errorf("want the second target's transfer under its own header:\n%s", out)
+	}
+}

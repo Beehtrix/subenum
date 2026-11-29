@@ -17,13 +17,18 @@ type targetLookup struct {
 	axfr        targetAXFR
 	sourceLines heldLines // the sources' warnings and notes
 	axfrLines   heldLines // the zone transfer's and walk's lines, printed after the sources'
+	// deferred is set when the zone transfer and NSEC walk were left out of
+	// a lookahead under -rate: they run when the target starts (#461).
+	deferred bool
 }
 
 // startLookup starts target's lookups. The zone transfer runs while the
 // passive sources are asked: they are independent, and a source can take
-// tens of seconds. A target -exclude rules out gets neither (#372).
-func (s *session) startLookup(ctx context.Context, target string, saved *resumeTarget) *targetLookup {
-	l := &targetLookup{done: make(chan struct{})}
+// tens of seconds. A target -exclude rules out gets neither (#372). With
+// deferDNS the transfer and walk are left for finishLookup, so a lookahead sends no
+// DNS beside the current target's scan (#461).
+func (s *session) startLookup(ctx context.Context, target string, saved *resumeTarget, deferDNS bool) *targetLookup {
+	l := &targetLookup{done: make(chan struct{}), deferred: deferDNS && (s.f.axfr || s.f.nsecWalk)}
 	inScope := !scan.TargetOutOfScope(s.in.excludes, target)
 	go func() {
 		defer close(l.done)
@@ -31,7 +36,7 @@ func (s *session) startLookup(ctx context.Context, target string, saved *resumeT
 			return
 		}
 		var transfer sync.WaitGroup
-		if s.f.axfr || s.f.nsecWalk {
+		if (s.f.axfr || s.f.nsecWalk) && !l.deferred {
 			transfer.Go(func() {
 				l.axfr = zoneTransfer(ctx, s.f, s.a.transferPort(), target, saved, l.axfrLines.Info, scan.Excluder(s.in.excludes), s.in.deadline)
 			})
@@ -44,6 +49,16 @@ func (s *session) startLookup(ctx context.Context, target string, saved *resumeT
 
 // wait blocks until the lookup has finished.
 func (l *targetLookup) wait() { <-l.done }
+
+// finish runs the zone transfer and NSEC walk a lookahead deferred, now that
+// target is the one scanning (#461). It is a no-op for any other lookup.
+func (s *session) finishLookup(ctx context.Context, l *targetLookup, target string, saved *resumeTarget) {
+	if !l.deferred || scan.TargetOutOfScope(s.in.excludes, target) {
+		return
+	}
+	l.deferred = false
+	l.axfr = zoneTransfer(ctx, s.f, s.a.transferPort(), target, saved, l.axfrLines.Info, scan.Excluder(s.in.excludes), s.in.deadline)
+}
 
 // lookahead holds the lookup started for the next -dL target while the
 // current one scans (#365). There is at most one, started only once the
@@ -77,17 +92,20 @@ func (la *lookahead) discard() {
 }
 
 // fetchAhead starts target i's lookups, if it has any to do and would be
-// scanned: a target without wordlist entries is not.
+// scanned: a target without wordlist entries is not. Under -rate only the
+// passive sources are fetched ahead: a zone transfer or NSEC walk beside the
+// current target's scan would add its queries to the scan's -rate (#461).
 func (s *session) fetchAhead(la *lookahead, i int) {
 	if la == nil || i >= len(s.targets) || la.ctx.Err() != nil {
 		return
 	}
-	if len(s.in.sources) == 0 && !s.f.axfr && !s.f.nsecWalk {
+	deferDNS := s.f.rate > 0
+	if len(s.in.sources) == 0 && (deferDNS || (!s.f.axfr && !s.f.nsecWalk)) {
 		return
 	}
 	target := s.targets[i]
 	if entries, _, _ := s.words.For(target); len(entries) == 0 {
 		return
 	}
-	la.target, la.lookup = i, s.startLookup(la.ctx, target, s.resume.target(target))
+	la.target, la.lookup = i, s.startLookup(la.ctx, target, s.resume.target(target), deferDNS)
 }

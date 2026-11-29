@@ -793,9 +793,10 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	// its lines were held, and print now, as if it had run here (#365).
 	lookup := la.take(i)
 	if lookup == nil {
-		lookup = s.startLookup(ctx, target, saved)
+		lookup = s.startLookup(ctx, target, saved, false)
 	}
 	lookup.wait()
+	s.finishLookup(ctx, lookup, target, saved)
 	// Only now is the next target's fetched: one lookup at a time.
 	s.fetchAhead(la, i+1)
 	sourceInfo, axfrInfo := lookup.sources, lookup.axfr

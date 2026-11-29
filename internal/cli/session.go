@@ -424,15 +424,15 @@ func (s *session) announceSimulation() {
 		case f.ct:
 			which = "-ct and -sources are"
 		}
-		out.Info("Note: %s ignored in simulation mode, which sends nothing off the machine", which)
+		out.Info("%s", report.SimulationNote(which, true))
 		f.ct, s.in.sources = false, nil
 	}
 	if f.axfr {
-		out.Info("Note: -axfr is ignored in simulation mode, which sends no DNS queries")
+		out.Info("%s", report.SimulationNote("-axfr is", false))
 		f.axfr = false
 	}
 	if f.nsecWalk {
-		out.Info("Note: -nsec-walk is ignored in simulation mode, which sends no DNS queries")
+		out.Info("%s", report.SimulationNote("-nsec-walk is", false))
 		f.nsecWalk = false
 	}
 }
@@ -751,7 +751,7 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 		out.Info("Note: %d wordlist entries ended in %s; used them as prefixes", n, target)
 	}
 	if skipped > 0 {
-		out.Info("Skipped %d invalid wordlist entries (not valid DNS labels, or name longer than 253 characters)", skipped)
+		out.Info("%s", wordlist.SkippedLine(skipped))
 	}
 	if s.f.verbose && !s.f.permuteOnly {
 		out.Info("Total wordlist entries: %d", len(entries))

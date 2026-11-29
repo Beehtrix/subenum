@@ -4,6 +4,7 @@ package wordlist
 
 import (
 	"bufio"
+	"fmt"
 	"hash/maphash"
 	"io"
 	"math"
@@ -30,6 +31,16 @@ func validLabel(label string) bool {
 
 // maxNameLen is the longest presentation-format domain name (RFC 1035).
 const maxNameLen = 253
+
+// BundledName is how notices refer to the embedded wordlist (#63); the CLI
+// and the TUI use the same words (#474).
+const BundledName = "bundled top-5000 list (SecLists)"
+
+// SkippedLine is the notice for n wordlist entries Build or For skipped,
+// shared by the CLI and the TUI (#474).
+func SkippedLine(n int) string {
+	return fmt.Sprintf("Skipped %d invalid wordlist entries (not valid DNS labels, or name longer than %d characters)", n, maxNameLen)
+}
 
 // maxLineLen caps how much of one line is kept. Anything longer than
 // maxNameLen can never become a query, so the rest is discarded unread.

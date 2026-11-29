@@ -11,7 +11,7 @@ import (
 )
 
 // bundledWordlistName is how notices refer to the embedded list (#63).
-const bundledWordlistName = "bundled top-5000 list (SecLists)"
+const bundledWordlistName = wordlist.BundledName
 
 // labWordlistName is how notices refer to the lab scenarios' embedded list,
 // the default under a built-in -simulate-zone scenario (#354).

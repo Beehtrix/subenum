@@ -329,15 +329,15 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 		m.scanView.seed = seed
 	}
 	if skipped > 0 {
-		m.scanView.addMessage(wildcardStyle.Render(fmt.Sprintf("⚠ Skipped %d invalid wordlist entries (not valid DNS labels, or name longer than 253 characters)", skipped)))
+		m.scanView.addMessage(wildcardStyle.Render("⚠ " + wordlist.SkippedLine(skipped)))
 	}
 
 	if vals.resolvers != "" && vals.Simulate {
-		m.scanView.addMessage(dimStyle.Render("Note: the resolver pool is ignored in simulation mode, which sends no DNS queries"))
+		m.scanView.addMessage(dimStyle.Render(report.SimulationNote("the resolver pool is", false)))
 	}
 
 	if len(vals.sources) > 0 && vals.Simulate {
-		m.scanView.addMessage(dimStyle.Render("Note: the passive sources are ignored in simulation mode, which sends nothing off the machine"))
+		m.scanView.addMessage(dimStyle.Render(report.SimulationNote("the passive sources are", true)))
 	}
 	// Same lines as the CLI's: what each source gave, or why the scan runs
 	// without its names (#274).
@@ -353,7 +353,7 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 		m.scanView.addMessage(dimStyle.Render(passive.AddedLine(label, len(l.Names), vals.Domain, l.added)))
 	}
 	if vals.zoneLookup() && vals.Simulate {
-		m.scanView.addMessage(dimStyle.Render("Note: Zone Transfer and NSEC Walk are ignored in simulation mode, which sends no DNS queries"))
+		m.scanView.addMessage(dimStyle.Render(report.SimulationNote("Zone Transfer and NSEC Walk are", false)))
 	}
 	// Same lines as the CLI's -axfr and -nsec-walk (#418).
 	if z := m.zone; z != nil {
@@ -374,7 +374,7 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 
 	// Same notice as the CLI's, so the TUI user knows which list ran (#288).
 	if vals.wordlist == "" {
-		m.scanView.addMessage(dimStyle.Render("Note: empty wordlist field: using the bundled top-5000 list (SecLists)"))
+		m.scanView.addMessage(dimStyle.Render("Note: empty wordlist field: using the " + wordlist.BundledName))
 	}
 
 	opts := vals.options(entries, seed)
@@ -739,13 +739,7 @@ func (m *Model) summary(final scan.Event) output.Summary {
 	}
 	report.Sources(&t, lookups, m.foundBy)
 	if z := m.zone; z != nil {
-		// The same zone fields as the CLI's report (#85, #234, #437).
-		t.AXFRAllowed, t.AXFRNames, t.AXFRError = z.Allowed, len(z.Names), z.Err
-		t.AXFRFound = m.foundBy[candidates.AXFR]
-		t.NSECNames, t.NSECStop = len(z.Walked), z.WalkStop
-		t.NSECFound = m.foundBy[candidates.NSEC]
-		t.ZoneDenial = string(z.Denial)
-		t.QueriesSent += z.Queries
+		report.Zone(&t, z.Result, m.foundBy) // the same zone fields as the CLI's
 	}
 	m.scanView.perm.summarize(&t, m.scanView.aborted, m.scanView.errText)
 	// As the CLI's, with the resolver pool's accounting (#367).

@@ -50,6 +50,12 @@ type targetAXFR struct {
 	walkStop string   // why the walk stopped early or did not run
 }
 
+// result is a as the library's axfr.Result, for report.Zone (#474).
+func (a targetAXFR) result() axfr.Result {
+	return axfr.Result{Names: a.names, Allowed: a.allowed, Tried: a.tried, Denial: a.denial, Queries: a.queries, Err: a.err,
+		Walked: a.walked, WalkStop: a.walkStop}
+}
+
 // zoneTransfer tries a full zone transfer of target from each of its name
 // servers, found through the trusted resolver, with the library's shared
 // implementation (#314), and with -nsec-walk walks a plain-NSEC zone (#437);

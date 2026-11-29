@@ -37,6 +37,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/cliargs"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
+	"github.com/TMHSDigital/subenum/internal/report"
 	"github.com/TMHSDigital/subenum/internal/scan"
 	"github.com/TMHSDigital/subenum/internal/validate"
 	"github.com/TMHSDigital/subenum/internal/wordlist"
@@ -517,7 +518,7 @@ func loadPool(f cliFlags, in *runtimeInputs, out *output.Writer) (*dns.Pool, int
 		return nil, exitOK
 	}
 	if f.testMode {
-		out.Info("Note: -r is ignored in simulation mode, which sends no DNS queries")
+		out.Info("%s", report.SimulationNote("-r is", false))
 		return nil, exitOK
 	}
 	lines, err := in.readLines(f.resolvers)

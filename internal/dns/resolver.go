@@ -91,7 +91,7 @@ func Classify(err error) Outcome {
 	if err == nil {
 		return OutcomeFound
 	}
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, ErrPastDeadline) {
 		return OutcomeCanceled
 	}
 	var de *net.DNSError
@@ -364,14 +364,33 @@ func (l Lookup) ResolveTypes(ctx context.Context, domain string) ([]Record, time
 		recs []Record
 		err  error
 	}
+	// Every type's rate slots are reserved together, so a send deadline lets
+	// all of the name's queries go or none (#460). Each type then waits for
+	// its own last slot.
+	sendAt := make([]time.Time, len(types))
+	if lim := limiterFrom(ctx); lim != nil {
+		n := 0
+		for _, t := range types {
+			n += int(queriesPerType[t])
+		}
+		first, step, err := lim.reserveN(ctx, n)
+		if err != nil {
+			return nil, time.Since(start), err
+		}
+		k := 0
+		for i, t := range types {
+			k += int(queriesPerType[t])
+			sendAt[i] = first.Add(step * time.Duration(k-1))
+		}
+	}
 	answers := make([]answer, len(types))
 	if len(types) == 1 {
-		answers[0].recs, answers[0].err = l.lookupOne(ctx, domain, types[0])
+		answers[0].recs, answers[0].err = l.lookupOne(ctx, domain, types[0], sendAt[0])
 	} else {
 		var wg sync.WaitGroup
 		for i, t := range types {
 			wg.Go(func() {
-				answers[i].recs, answers[i].err = l.lookupOne(ctx, domain, t)
+				answers[i].recs, answers[i].err = l.lookupOne(ctx, domain, t, sendAt[i])
 			})
 		}
 		wg.Wait()
@@ -388,14 +407,12 @@ func (l Lookup) ResolveTypes(ctx context.Context, domain string) ([]Record, time
 	return records, time.Since(start), worstErr
 }
 
-// lookupOne is one type's lookup for ResolveTypes: its rate-limiter slots,
+// lookupOne is one type's lookup for ResolveTypes: a wait until sendAt, the
+// last of its reserved rate-limiter slots (zero when there is no limiter),
 // then the lookup under its own timeout and wire budget.
-func (l Lookup) lookupOne(ctx context.Context, domain, t string) ([]Record, error) {
-	lim := limiterFrom(ctx)
-	for range queriesPerType[t] {
-		if err := lim.Wait(ctx); err != nil {
-			return nil, err
-		}
+func (l Lookup) lookupOne(ctx context.Context, domain, t string, sendAt time.Time) ([]Record, error) {
+	if err := sleepUntil(ctx, sendAt); err != nil {
+		return nil, err
 	}
 	b := &wireBudget{prepaid: queriesPerType[t]}
 	lookupCtx, cancel := context.WithTimeout(context.WithValue(ctx, budgetKey{}, b), l.Timeout)

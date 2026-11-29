@@ -359,6 +359,9 @@ func Run(ctx context.Context, cfg Config, events chan<- Event) {
 		// when the scan started (a later -dL target) stays spent.
 		cfg.Deadline = cfg.Deadline.Add(time.Since(checksStarted))
 	}
+	// From here no rate slot is handed out past the deadline, so workers
+	// parked in the limiter when it passes send nothing more (#460).
+	ctx = dns.WithSendDeadline(ctx, cfg.Deadline)
 	cfg.resumeDepth = resumeDepths(cfg)
 
 	st := &scanState{
@@ -590,6 +593,12 @@ func (s *scanState) runWorkers(ctx context.Context, workers int, jobs <-chan []j
 					// candidates the dispatcher never handed out (#190).
 					if !s.cfg.pastDeadline() {
 						c = completion{root: j.root, finished: s.processJob(ctx, j)}
+						// Unfinished without a cancellation means the limiter
+						// had no slot left before the deadline: never looked
+						// up either (#460).
+						if !c.finished && ctx.Err() == nil && !s.cfg.Deadline.IsZero() {
+							c.skipped = true
+						}
 					}
 					done = append(done, c)
 				}
@@ -676,7 +685,9 @@ func (s *scanState) processJob(ctx context.Context, j job) (finished bool) {
 	// A lookup cut short by cancellation (Ctrl+C, or the reliability guard's own
 	// cancel) says nothing about the resolver. Leave it out of every counter so
 	// an interrupt cannot inflate the failure rate or trip the guard (#42).
-	if settle(ctx, outcome) == dns.OutcomeCanceled {
+	// So is one whose queries the -max-duration deadline kept from being sent
+	// (#460).
+	if settle(ctx, outcome) == dns.OutcomeCanceled || outcome == dns.OutcomeCanceled {
 		return false
 	}
 

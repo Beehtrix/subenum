@@ -642,6 +642,37 @@ func TestRunDeadlineStopsAdmission(t *testing.T) {
 	}
 }
 
+// TestRunDeadlineBoundsRateWaits covers #460: under a low -rate every worker
+// is parked in the limiter when the budget runs out. None of them may send
+// after it: the scan ends close to the deadline, and the names that never got
+// a slot are skipped, not tested.
+func TestRunDeadlineBoundsRateWaits(t *testing.T) {
+	const entries = 200
+	start := time.Now()
+	cfg := Config{
+		Domain: "example.com", Entries: makeEntries(entries), Concurrency: 50,
+		Timeout: time.Second, Simulate: true, Attempts: 1, Types: []string{"A"},
+		Rate: 10, Deadline: start.Add(300 * time.Millisecond),
+		resolveHook: func(context.Context, string) ([]dns.Record, dns.Outcome) {
+			return nil, dns.OutcomeNXDomain
+		},
+	}
+	events := make(chan Event, 256)
+	go Run(context.Background(), cfg, events)
+	done, errs, _ := collect(events)
+	if len(errs) > 0 || done == nil {
+		t.Fatalf("errors %v, done %v", errs, done)
+	}
+	// Unbounded, the 50 parked workers alone would take 5 s at 10/s.
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("scan took %v for a 300ms budget at -rate 10", elapsed)
+	}
+	if done.Processed > 4 || done.Processed+done.Stats.Skipped != entries || !done.Stats.Expired {
+		t.Errorf("processed %d, skipped %d, expired %v; want at most 4 tested and the rest of %d skipped",
+			done.Processed, done.Stats.Skipped, done.Stats.Expired, entries)
+	}
+}
+
 func TestRunMaxQueriesStopsAdmission(t *testing.T) {
 	cfg := Config{
 		Domain:      "example.com",

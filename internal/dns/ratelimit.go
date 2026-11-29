@@ -2,6 +2,7 @@ package dns
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -64,22 +65,55 @@ func (l *RateLimiter) Rate() int {
 	return int(time.Second / l.interval)
 }
 
-// Wait blocks until the caller's reserved slot arrives or ctx is done.
-func (l *RateLimiter) Wait(ctx context.Context) error {
-	if l == nil {
-		return ctx.Err()
+// ErrPastDeadline is returned by Wait when the caller's slot would come at or
+// after the send deadline on its context (WithSendDeadline): the query is
+// never sent. Classify maps it to OutcomeCanceled.
+var ErrPastDeadline = errors.New("rate slot past the send deadline")
+
+type sendDeadlineKey struct{}
+
+// WithSendDeadline attaches a send deadline to ctx: from then on, rate-limiter
+// waits under ctx return ErrPastDeadline instead of a slot at or after t, so a
+// -max-duration budget is not overrun by queries still queued for the rate
+// (#460). Lookups already sent finish under their own timeout. A zero t
+// returns ctx unchanged.
+func WithSendDeadline(ctx context.Context, t time.Time) context.Context {
+	if t.IsZero() {
+		return ctx
 	}
+	return context.WithValue(ctx, sendDeadlineKey{}, t)
+}
+
+func sendDeadlineFrom(ctx context.Context) time.Time {
+	t, _ := ctx.Value(sendDeadlineKey{}).(time.Time)
+	return t
+}
+
+// reserveN hands out n consecutive slots at once and returns the time of the
+// first one and the spacing, or ErrPastDeadline, reserving none, when the last
+// slot would come at or after the send deadline on ctx. A name's queries are
+// thus all sent or none are, so the deadline cannot strand a half-sent lookup
+// (#460).
+func (l *RateLimiter) reserveN(ctx context.Context, n int) (time.Time, time.Duration, error) {
+	deadline := sendDeadlineFrom(ctx)
 	l.mu.Lock()
-	now := time.Now()
+	defer l.mu.Unlock()
 	slot := l.next
-	if slot.Before(now) {
+	if now := time.Now(); slot.Before(now) {
 		slot = now
 	}
-	l.next = slot.Add(l.interval)
-	l.reserved++
-	l.mu.Unlock()
+	last := slot.Add(l.interval * time.Duration(n-1))
+	if !deadline.IsZero() && !last.Before(deadline) {
+		return time.Time{}, 0, ErrPastDeadline
+	}
+	l.next = last.Add(l.interval)
+	l.reserved += int64(n)
+	return slot, l.interval, nil
+}
 
-	d := time.Until(slot)
+// sleepUntil blocks until t or until ctx is done.
+func sleepUntil(ctx context.Context, t time.Time) error {
+	d := time.Until(t)
 	if d <= 0 {
 		return ctx.Err()
 	}
@@ -91,6 +125,30 @@ func (l *RateLimiter) Wait(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// Wait blocks until the caller's reserved slot arrives or ctx is done. A slot
+// that would come at or after the send deadline on ctx is not reserved, and
+// Wait returns ErrPastDeadline at once.
+func (l *RateLimiter) Wait(ctx context.Context) error {
+	if l == nil {
+		return ctx.Err()
+	}
+	deadline := sendDeadlineFrom(ctx)
+	l.mu.Lock()
+	now := time.Now()
+	slot := l.next
+	if slot.Before(now) {
+		slot = now
+	}
+	if !deadline.IsZero() && !slot.Before(deadline) {
+		l.mu.Unlock()
+		return ErrPastDeadline
+	}
+	l.next = slot.Add(l.interval)
+	l.reserved++
+	l.mu.Unlock()
+	return sleepUntil(ctx, slot)
 }
 
 type limiterKey struct{}

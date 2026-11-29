@@ -2,6 +2,7 @@ package passive
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -234,6 +235,30 @@ func FuzzHostNames(f *testing.F) {
 			t.Errorf("names not sorted: %q", names)
 		}
 		for _, n := range names {
+			if norm, ok := wordlist.Normalize(n); !ok || norm != n {
+				t.Errorf("name %q is not a normalised entry", n)
+			}
+		}
+	})
+}
+
+// FuzzCertSpotterPage (#470): any page body decodes or fails without
+// panicking, and every name taken from it is a normalised entry under the
+// domain.
+func FuzzCertSpotterPage(f *testing.F) {
+	f.Add(`[{"id":"1","dns_names":["www.example.com","*.dev.example.com","other.test"]}]`, "example.com")
+	f.Add(`[{"id":"2","dns_names":["EXAMPLE.COM.","a..example.com","`+strings.Repeat("x", 70)+`.example.com"]}]`, "example.com")
+	f.Add(`{"not":"a list"}`, "example.com")
+	f.Fuzz(func(t *testing.T, body, domain string) {
+		var page []certSpotterIssuance
+		if json.Unmarshal([]byte(body), &page) != nil {
+			return
+		}
+		set := map[string]bool{}
+		for _, is := range page {
+			addCertNames(set, is.DNSNames, domain)
+		}
+		for n := range set {
 			if norm, ok := wordlist.Normalize(n); !ok || norm != n {
 				t.Errorf("name %q is not a normalised entry", n)
 			}

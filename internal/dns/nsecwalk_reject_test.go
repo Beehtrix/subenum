@@ -56,7 +56,7 @@ func TestNSECNextRejects(t *testing.T) {
 // coveringReply builds a reply to qname with id, the response bit and rcode,
 // and an NSEC record from owner to next in the authority section when owner
 // is set.
-func coveringReply(t *testing.T, id uint16, response bool, rcode dnsmessage.RCode, qname, owner, next string) []byte {
+func coveringReply(t testing.TB, id uint16, response bool, rcode dnsmessage.RCode, qname, owner, next string) []byte {
 	t.Helper()
 	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: id, Response: response, RCode: rcode})
 	b.EnableCompression()

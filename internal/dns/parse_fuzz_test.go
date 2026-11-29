@@ -1,0 +1,89 @@
+package dns
+
+import (
+	"strings"
+	"testing"
+
+	"golang.org/x/net/dns/dnsmessage"
+)
+
+// nameLimitsOK reports whether name keeps the DNS name limits a parser must
+// enforce on what a server sent: at most 253 characters and labels of 1 to
+// 63. A label may hold any other byte; the walk keeps only host-name labels
+// in its results (hostLabels).
+func nameLimitsOK(name string) bool {
+	if len(name) > 253 {
+		return false
+	}
+	for _, l := range strings.Split(name, ".") {
+		if l == "" || len(l) > 63 {
+			return false
+		}
+	}
+	return true
+}
+
+// hostNameOK is nameLimitsOK for a host name: no spaces or control bytes
+// either.
+func hostNameOK(name string) bool {
+	return nameLimitsOK(name) && !strings.ContainsFunc(name, func(r rune) bool { return r <= ' ' || r == 0x7f })
+}
+
+// FuzzReadCoveringNSEC (#470): no reply from a walked zone's server makes
+// the NSEC parser panic, and a next name it accepts keeps DNS name limits.
+func FuzzReadCoveringNSEC(f *testing.F) {
+	const id, qname = 1, "\x00.example.test"
+	f.Add(coveringReply(f, id, true, dnsmessage.RCodeNameError, "x.example.test", "example.test", "api.example.test"))
+	f.Add(coveringReply(f, id, true, dnsmessage.RCodeSuccess, "x.example.test", "", ""))
+	f.Add([]byte{0, 1, 0x81, 0x83, 0, 0, 0, 0, 0, 1, 0, 0})
+	f.Fuzz(func(t *testing.T, msg []byte) {
+		next, err := readCoveringNSEC(msg, id, qname)
+		if err == nil && next != "" && !nameLimitsOK(next) {
+			t.Errorf("accepted next name %q", next)
+		}
+	})
+}
+
+// FuzzFormatHTTPS (#470): no HTTPS answer makes the record formatter panic,
+// and a record it accepts names "." or a valid host as its target.
+func FuzzFormatHTTPS(f *testing.F) {
+	seed := func(prio uint16, target string, params ...dnsmessage.SVCParam) []byte {
+		m := dnsmessage.Message{
+			Header: dnsmessage.Header{ID: 1, Response: true},
+			Answers: []dnsmessage.Resource{{
+				Header: dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName("example.test."), Type: dnsmessage.TypeHTTPS, Class: dnsmessage.ClassINET},
+				Body: &dnsmessage.HTTPSResource{SVCBResource: dnsmessage.SVCBResource{
+					Priority: prio, Target: dnsmessage.MustNewName(target), Params: params,
+				}},
+			}},
+		}
+		b, err := m.Pack()
+		if err != nil {
+			f.Fatal(err)
+		}
+		return b
+	}
+	f.Add(seed(0, "cdn.example.net."))
+	f.Add(seed(1, ".", dnsmessage.SVCParam{Key: dnsmessage.SVCParamALPN, Value: []byte{2, 'h', '2'}},
+		dnsmessage.SVCParam{Key: dnsmessage.SVCParamPort, Value: []byte{1, 187}}))
+	f.Fuzz(func(t *testing.T, msg []byte) {
+		var m dnsmessage.Message
+		if m.Unpack(msg) != nil {
+			return
+		}
+		for _, rr := range m.Answers {
+			h, ok := rr.Body.(*dnsmessage.HTTPSResource)
+			if !ok {
+				continue
+			}
+			v, ok := formatHTTPS(h.SVCBResource)
+			if !ok {
+				continue
+			}
+			f := strings.Fields(v)
+			if len(f) < 2 || f[1] != "." && !hostNameOK(f[1]) {
+				t.Errorf("accepted %q", v)
+			}
+		}
+	})
+}

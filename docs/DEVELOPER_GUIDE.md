@@ -65,6 +65,7 @@ subenum/
 │   │   ├── go.yml              # CI: build, test, lint, govulncheck, release
 │   │   ├── codeql.yml          # Weekly CodeQL security analysis
 │   │   ├── devcontainer.yml    # Builds the dev container and runs checks in it
+│   │   ├── fuzz.yml            # Weekly (and on-demand) run of every fuzz target
 │   │   └── pages.yml           # GitHub Pages deployment
 │   ├── SECURITY.md             # Vulnerability disclosure policy
 │   ├── ISSUE_TEMPLATE/

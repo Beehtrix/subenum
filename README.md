@@ -447,7 +447,7 @@ subenum -dns-server tls://1.1.1.1 example.com                          # DNS ove
 subenum -dns-server https://cloudflare-dns.com/dns-query example.com   # DNS over HTTPS
 ```
 
-DoT connections are pooled and reused, and DoH uses one keep-alive HTTP client (HTTP/2 where the server offers it), so most queries skip the TLS handshake. Outcome classification and `-rate` accounting are identical to UDP, and the run-quality report names the `transport`. `-r` resolver pools are plain UDP; with `-r`, an encrypted `-dns-server` is the trusted resolver that re-validates every hit.
+DoT connections are pooled and reused, and DoH uses one keep-alive HTTP client (HTTP/2 where the server offers it), so most queries skip the TLS handshake. Outcome classification and `-rate` accounting are identical to UDP, and the run-quality report names the `transport`. `-r` pool members take any `-dns-server` form, `tls://` and `https://` included, so pool traffic can be encrypted too; with `-r`, the `-dns-server` resolver stays the trusted one that re-validates every hit.
 
 ### Choosing a wordlist
 

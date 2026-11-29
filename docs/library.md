@@ -117,7 +117,7 @@ These queries go to the domain's own name servers, not to `Resolver`, and they a
 | `Domain` | required | Apex to enumerate under. |
 | `Words` | `DefaultWords()` | Labels to try, or dotted paths such as `api.eu`. |
 | `Resolver` | `8.8.8.8:53` | Trusted server: `ip:port`, `tls://host`, or `https://host/path`. |
-| `ResolverPool` | none | Extra plain-UDP resolvers. Every hit is re-checked against `Resolver`. |
+| `ResolverPool` | none | Extra resolvers in any `Resolver` form (`ip:port`, `tls://host`, `https://host/path`). Every hit is re-checked against `Resolver`. |
 | `RatePerResolver`{% include unreleased.html library="RatePerResolver" %} | unlimited | Queries per second to each `ResolverPool` member. `Rate` still caps the total, so the stricter limit wins. |
 | `Concurrency` | `100` | Workers looking up names at once. |
 | `Timeout` | `1s` | Bound on one lookup of one record type. |

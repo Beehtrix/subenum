@@ -14,7 +14,9 @@ import (
 // not reported changed against a CSV baseline, including one that starts
 // with a quote itself.
 func TestCSVBaselineRoundTrip(t *testing.T) {
-	values := []string{"=abc", "+1", "-x", "@home", "\tlead", "\rcr", "'quoted", "''=", "'=x", "'", "plain", "v=spf1 -all"}
+	// A raw tab or carriage return never reaches a file: dns.EscapeTXT
+	// escapes them, and Parse drops a value that holds one.
+	values := []string{"=abc", "+1", "-x", "@home", "'quoted", "''=", "'=x", "'", "plain", "v=spf1 -all", `\009lead`}
 	var out bytes.Buffer
 	w := output.New(nil, false, output.FormatCSV)
 	w.SetStdout(&out)
@@ -35,6 +37,28 @@ func TestCSVBaselineRoundTrip(t *testing.T) {
 		name := string(rune('a'+i)) + ".example.com"
 		if got := b.Records[name]; len(got) != 1 || got[0].Value != v {
 			t.Errorf("%s: read back %q, wrote %q", name, got, v)
+		}
+	}
+}
+
+// TestParseDropsUnprintableRecords: a baseline record of an unknown type, or
+// whose value holds control or format characters, is dropped, in every
+// format; the name itself is kept.
+func TestParseDropsUnprintableRecords(t *testing.T) {
+	for format, data := range map[string]string{
+		"json":  `[{"subdomain":"a.example.com","records":[{"type":"TXT","value":"ok"},{"type":"TXT","value":"x\u001b[2Jy"},{"type":"BOGUS","value":"v"},{"type":"TXT","value":"r\u202etl"}]}]`,
+		"jsonl": `{"subdomain":"a.example.com","records":[{"type":"TXT","value":"ok"},{"type":"TXT","value":"x\u001b[2Jy"},{"type":"BOGUS","value":"v"},{"type":"TXT","value":"r\u202etl"}]}`,
+		"csv":   "subdomain,type,value\na.example.com,TXT,ok\na.example.com,TXT,\"x\x1b[2Jy\"\na.example.com,BOGUS,v\na.example.com,TXT,\"line\nbreak\"\n",
+	} {
+		b, err := Parse([]byte(data))
+		if err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+		if _, ok := b.Names["a.example.com"]; !ok {
+			t.Errorf("%s: name dropped", format)
+		}
+		if got := b.Records["a.example.com"]; len(got) != 1 || got[0].Value != "ok" {
+			t.Errorf("%s: records %q, want only the printable TXT", format, got)
 		}
 	}
 }

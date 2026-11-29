@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
 )
@@ -56,6 +57,18 @@ func Load(path string) (Baseline, error) {
 	return Parse(data)
 }
 
+// ValidRecord reports whether a record read from a baseline file can be
+// compared and printed: its type is one subenum looks up, and its value is
+// valid UTF-8 with no non-printable character but the space. subenum writes
+// TXT values escaped (dns.EscapeTXT), so a file it wrote never fails this;
+// a record that does is dropped.
+func ValidRecord(r dns.Record) bool {
+	if !slices.Contains(dns.Types(), r.Type) || r.Value == "" || !utf8.ValidString(r.Value) {
+		return false
+	}
+	return !strings.ContainsFunc(r.Value, func(c rune) bool { return c != ' ' && !unicode.IsPrint(c) })
+}
+
 // csvUnguard undoes the CSV writer's formula guard (output.csvSafe): one
 // leading single quote it added before a value starting with =, +, -, @, a
 // tab, a carriage return or a quote. Without it a CSV baseline's guarded TXT
@@ -85,7 +98,7 @@ func Parse(data []byte) (Baseline, error) {
 		}
 		b.Names[name] = struct{}{}
 		for _, r := range records {
-			if r.Type != "" {
+			if ValidRecord(r) {
 				b.Records[name] = append(b.Records[name], r)
 			}
 		}

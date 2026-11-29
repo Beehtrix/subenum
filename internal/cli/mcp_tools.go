@@ -578,7 +578,9 @@ func parseMCPResults(text string) (baseline, error) {
 		b.names[name] = struct{}{}
 		for _, rec := range r.Records {
 			if typ, value, ok := strings.Cut(rec, " "); ok {
-				b.records[name] = append(b.records[name], dns.Record{Type: typ, Value: value})
+				if r := (dns.Record{Type: typ, Value: value}); diff.ValidRecord(r) {
+					b.records[name] = append(b.records[name], r)
+				}
 			}
 		}
 	}

@@ -55,7 +55,7 @@ CSV has one row per record, so a name with three records has three rows, and a n
 
 ## Text
 
-Text output is one name per line. `-show-records` appends the records as ` TYPE=value`, and `-diff` prefixes each name with `+`, `-` or `~`. Text has no other fields; use JSONL or CSV to keep them.
+Text output is one name per line. `-show-records` appends the records as ` TYPE=value`, and `-diff` prefixes each name with `+`, `-` or `~`. Text has no other fields; use JSONL to keep them all (CSV has no `internal_address`, `partial`, `permutation` or `previous_records` column).
 
 ## Run-quality report
 

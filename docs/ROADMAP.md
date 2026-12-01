@@ -22,8 +22,8 @@ Work in progress or next up.
 
 Planned features that make results more trustworthy and the tool easier to get.
 
-- **Package managers** ([#62](https://github.com/TMHSDigital/subenum/issues/62)):
-  Homebrew, Scoop, AUR, Nix, Kali/BlackArch.
+- **More package managers** ([#62](https://github.com/TMHSDigital/subenum/issues/62)):
+  AUR, Nix, Kali/BlackArch (Homebrew and Scoop shipped in v0.12.0).
 - **A reproducible benchmark** against other DNS brute-forcers on lab zones
   ([#127](https://github.com/TMHSDigital/subenum/issues/127)).
 

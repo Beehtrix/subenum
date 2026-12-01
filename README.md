@@ -83,13 +83,13 @@ Tools like [puredns](https://github.com/d3mondev/puredns), [shuffledns](https://
 
 | | |
 | :--- | :--- |
-| **Find names** | Bundled top-5000 wordlist or your own (`-w`, repeatable) · keyless passive sources: Certificate Transparency (crt.sh and Cert Spotter) and the Wayback Machine (`-sources`, `-ct`) · zone transfers and NSEC walkability (`-axfr`) · permutation second pass (`-permute`) · recursive enumeration (`-recursive`, `-depth`) |
+| **Find names** | Bundled top-5000 wordlist or your own (`-w`, repeatable) · keyless passive sources: Certificate Transparency (crt.sh and Cert Spotter) and the Wayback Machine (`-sources`, `-ct`) · zone transfers and NSEC walkability (`-axfr`) and NSEC zone walking (`-nsec-walk`) · service names (`-srv`) · names that found records point at (`-follow-records`) · reverse DNS of the addresses found (`-ptr`) · a host list instead of a wordlist (`-hosts`) · permutation second pass (`-permute`) · recursive enumeration (`-recursive`, `-depth`) |
 | **Resolve** | Worker pool (`-t`) · UDP with TCP fallback, DNS over TLS and DNS over HTTPS · resolver pools with benching, canaries and re-validation (`-r`) · `A`, `AAAA`, `CNAME`, `NS`, `MX`, `TXT`, `SRV` and `HTTPS` records (`-type`) |
 | **Stay polite** | Wire-level rate limit (`-rate`, `-rate-per-resolver`) that adapts under load (`-auto-rate`) · query and time budgets (`-max-queries`, `-max-duration`) · scope exclusions (`-exclude`) · `-dry-run` to see the plan first |
 | **Trust the output** | Multi-probe wildcard fingerprinting · per-outcome accounting and a run-quality verdict (`-stats`) · reliability guard · retry of inconclusive names (`-retry-inconclusive`) · resumable runs (`-resume`) |
 | **Spot problems** | Dangling CNAME, NS, SRV and HTTPS takeover hints, with a provider list you can extend · internal addresses leaked into public DNS · SARIF for GitHub code scanning (`-sarif`) |
 | **Fit your workflow** | `text`, `json`, streaming `jsonl` and `csv` · pipe-clean stdout (`-silent`) · `-diff` monitoring and a GitHub Action · interactive TUI · Go library · MCP server for AI agents |
-| **Teach and test** | `-simulate` with zero network I/O · lab scenarios served by a local DNS server (`-simulate-zone`), with [six guided exercises](docs/labs.md) |
+| **Teach and test** | `-simulate` with zero network I/O · lab scenarios served by a local DNS server (`-simulate-zone`), with [eleven guided exercises](docs/labs.md) |
 
 ## How it works
 
@@ -246,7 +246,7 @@ make help           # list all targets
 This table describes `main`, which can be ahead of the latest release: a release binary rejects a flag or value added since. The website's [CLI reference](https://tmhsdigital.github.io/subenum/cli/) tags what is not released yet.
 
 <details>
-<summary><strong>All 50 flags</strong>, grouped by purpose</summary>
+<summary><strong>All 58 flags</strong>, grouped by purpose</summary>
 
 <br>
 
@@ -329,7 +329,7 @@ This table describes `main`, which can be ahead of the latest release: a release
 > Simulation mode (`-simulate`) generates synthetic results and performs zero network I/O. Do not confuse simulated output with real DNS data. Simulated output marks itself: JSON and JSONL results carry `"simulated": true`, CSV gets a `simulated` column, and `-o` text files start with a `# SIMULATED` comment line. Bare names piped to stdout stay unmarked so they still pipe cleanly.
 
 > [!TIP]
-> For teaching, `-simulate-zone lab.zone` goes further than `-simulate`: a scenario file defines exact names, records, wildcards, failures and resolver rate limits, and a DNS server on `127.0.0.1` answers from it. The real resolver, wildcard filtering, `-rate` and the run-quality report all run unchanged, deterministically and with no traffic leaving the machine. [docs/labs.md](docs/labs.md) has six guided exercises with answers, built on the scenarios in `examples/labs/`, which every binary carries: `subenum -simulate-zone lab1 lab.example` runs the first one from any directory.
+> For teaching, `-simulate-zone lab.zone` goes further than `-simulate`: a scenario file defines exact names, records, wildcards, failures and resolver rate limits, and a DNS server on `127.0.0.1` answers from it. The real resolver, wildcard filtering, `-rate` and the run-quality report all run unchanged, deterministically and with no traffic leaving the machine. [docs/labs.md](docs/labs.md) has eleven guided exercises with answers, built on the scenarios in `examples/labs/`, which every binary carries: `subenum -simulate-zone lab1 lab.example` runs the first one from any directory.
 
 ### Defaults, completions and the man page
 
@@ -496,7 +496,7 @@ Cert Spotter needs no API key, but its unauthenticated tier is a small hourly qu
 
 The sources of a target are asked at the same time, and a busy answer (429, 502, 503, 504) or a dropped connection is retried twice with a short backoff, honouring `Retry-After`, within the source's 60-second limit. The report has one `sources` entry per source, with the names it added or the `error` it hit; a failed source is a warning, and the scan goes on with the others. The Wayback Machine is asked for at most 200,000 URLs and 64 MiB, crt.sh's answer is read up to 64 MiB, and each Cert Spotter page up to 16 MiB; when a source reaches a limit its names are still used, a note says some hosts may be missing, and its entry is marked `truncated`. Simulation ignores `-sources`, lab mode refuses it, and a resumed scan reuses what each source returned.
 
-Each result says what proposed it: a `sources` list in JSON and JSONL, and a `sources` column in CSV (joined with `;`). The values are `wordlist`, `ct`, `wayback`, `certspotter`, `axfr` and `nsec`, every one that had the name, in that order, or `permute` alone for a `-permute` hit; text output is unchanged. The report counts the results each source had proposed as `found` in its `sources` entry, and `axfr_found` for a zone transfer, so you can see whether a source earns its request:
+Each result says what proposed it: a `sources` list in JSON and JSONL, and a `sources` column in CSV (joined with `;`). The values are `wordlist`, `ct`, `wayback`, `certspotter`, `axfr`, `nsec` and `srv`, every one that had the name, in that order, or `permute` alone for a `-permute` hit, `records` alone for a `-follow-records` hit and `ptr` alone for a `-ptr` hit; text output is unchanged. The report counts the results each source had proposed as `found` in its `sources` entry, and `axfr_found` for a zone transfer, so you can see whether a source earns its request:
 
 ```bash
 subenum -sources ct,wayback -format jsonl example.com | jq -r 'select(.sources == ["wayback"]) | .subdomain'
@@ -707,7 +707,7 @@ Leaving a numeric field blank uses its built-in default.
 
 <br>
 
-Flags and a domain given with `-tui` fill the form, so a prepared command line opens ready to run: `./subenum -tui example.com -w big.txt -r resolvers.txt`. The form takes one wordlist (the first `-w`), `-exclude-file` patterns are added to the **Exclude** field, and `-tui` warns about flags it has no field for (such as `-sarif`, `-inconclusive` or `-show-records`) on the form itself as well as on stderr, except `-simulate-zone`: lab mode is rejected with exit 2 before the TUI opens. Run labs without `-tui`. **Wordlist is optional:** leave the field empty to scan with the bundled top-5000 list, as a missing `-w` does on the command line. The **Resolver Pool** and **Rate/Resolver** fields are `-r` and `-rate-per-resolver`; the pool is not used with Simulate on. **Auto Rate**, **Max Duration** (blank for none, or a duration such as `20m`) and **Retry Inconclusive** are `-auto-rate`, `-max-duration` and `-retry-inconclusive`. **Sources** takes what `-sources` does (`ct`, `wayback` or both; `-ct` fills in `ct`): the sources are asked while the wordlist loads, their names are scanned with the wordlist's, and a source that fails is a warning on the scan screen, not a failed scan; they are not asked with Simulate on. **Permute** is `-permute`: when the scan finishes, a second pass scans permutations of the names found, and its results are marked on the scan screen. **Zone Transfer** and **NSEC Walk** are `-axfr` and `-nsec-walk`: before the scan, the domain's name servers are asked for a zone transfer, and a zone signed with plain NSEC is walked, while the wordlist loads; their names are scanned with the wordlist's, the scan screen says what each gave (and warns about a server that allows transfers or a walkable zone), and neither runs with Simulate on. **Follow Records** is `-follow-records`: the names under the domain that a found name's CNAME, MX, NS or HTTPS records point at are looked up too. With any of these fields set, the results file says what proposed each name, as the CLI's does. **Stats File** is `-stats`: when the scan ends, the run-quality report the CLI writes is saved there, zone transfer and NSEC walk fields included.
+Flags and a domain given with `-tui` fill the form, so a prepared command line opens ready to run: `./subenum -tui example.com -w big.txt -r resolvers.txt`. The form takes one wordlist (the first `-w`), `-exclude-file` patterns are added to the **Exclude** field, and `-tui` warns about flags it has no field for (such as `-sarif`, `-inconclusive` or `-show-records`) on the form itself as well as on stderr, except `-simulate-zone`: lab mode is rejected with exit 2 before the TUI opens. Run labs without `-tui`. **Wordlist is optional:** leave the field empty to scan with the bundled top-5000 list, as a missing `-w` does on the command line. The **Resolver Pool** and **Rate/Resolver** fields are `-r` and `-rate-per-resolver`; the pool is not used with Simulate on. **Auto Rate**, **Max Duration** (blank for none, or a duration such as `20m`) and **Retry Inconclusive** are `-auto-rate`, `-max-duration` and `-retry-inconclusive`. **Sources** takes what `-sources` does (any of `ct`, `wayback` and `certspotter`; `-ct` fills in `ct`): the sources are asked while the wordlist loads, their names are scanned with the wordlist's, and a source that fails is a warning on the scan screen, not a failed scan; they are not asked with Simulate on. **Permute** is `-permute`: when the scan finishes, a second pass scans permutations of the names found, and its results are marked on the scan screen. **Zone Transfer** and **NSEC Walk** are `-axfr` and `-nsec-walk`: before the scan, the domain's name servers are asked for a zone transfer, and a zone signed with plain NSEC is walked, while the wordlist loads; their names are scanned with the wordlist's, the scan screen says what each gave (and warns about a server that allows transfers or a walkable zone), and neither runs with Simulate on. **Follow Records** is `-follow-records`: the names under the domain that a found name's CNAME, MX, NS or HTTPS records point at are looked up too. With any of these fields set, the results file says what proposed each name, as the CLI's does. **Stats File** is `-stats`: when the scan ends, the run-quality report the CLI writes is saved there, zone transfer and NSEC walk fields included.
 
 </details>
 
@@ -790,11 +790,13 @@ subenum/
 │   │   ├── go.yml              # CI: build, test, lint, govulncheck, release
 │   │   ├── codeql.yml          # Weekly CodeQL security analysis
 │   │   ├── devcontainer.yml    # Builds the dev container and runs checks in it
+│   │   ├── fuzz.yml            # Fuzz tests
+│   │   ├── vulncheck.yml       # Weekly govulncheck
 │   │   └── pages.yml           # GitHub Pages deployment
 │   ├── SECURITY.md             # Vulnerability disclosure policy
 │   ├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, FUNDING.yml
 │   ├── ISSUE_TEMPLATE/         # bug_report.yml, feature_request.yml, config.yml
-│   ├── scripts/                # check-links.py, release-notes.sh
+│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── data/
 │   ├── subdomains-5k.txt       # Bundled default wordlist, embedded by data.go
@@ -806,7 +808,8 @@ subenum/
 │   ├── ARCHITECTURE.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, DEVELOPER_GUIDE.md, ROADMAP.md
 │   ├── DOCUMENTATION_STRUCTURE.md  # Where each topic is documented (not published)
 │   ├── superpowers/            # Design notes and plans (not published)
-│   ├── start.md, cli.md, pipelines.md, library.md, labs.md, monitoring.md, docker.md, mcp.md
+│   ├── start.md, cli.md, output.md, pipelines.md, library.md, labs.md, monitoring.md, docker.md, mcp.md
+│   ├── schemas/                # JSON Schemas of a result and the -stats report
 │   └── index.html              # Landing page
 ├── examples/
 │   ├── labs/                   # Lab scenario zones and their wordlist
@@ -824,6 +827,7 @@ subenum/
 │   ├── dnsserver/              # Scriptable local DNS server (labs, tests)
 │   ├── dnstest/                # Runs dnsserver for hermetic tests
 │   ├── labzone/                # Lab scenario file parser
+│   ├── libhook/                # Library scans with engine settings Config does not expose
 │   ├── mcp/                    # Minimal Model Context Protocol server (stdio) behind subenum mcp
 │   ├── output/                 # Thread-safe Writer, results file, SARIF and summary writers
 │   ├── passive/                # -sources: keyless passive name sources (Wayback Machine, Cert Spotter; crt.sh is in ct/)
@@ -837,9 +841,11 @@ subenum/
 ├── pkg/subenum/                # Public Go library API
 ├── tools/
 │   ├── wordlist-gen.go, wordlist-gen_test.go, README.md
+│   ├── demo-svg.py, highlights-svg.py  # Render the README demo and highlight SVGs
 │   └── licenses/               # Release-time third-party licence notices
 ├── main.go                     # Entry point: calls internal/cli
 ├── action.yml                  # GitHub Action
+├── Formula/, bucket/           # Homebrew formula and Scoop manifest, updated on release
 ├── .goreleaser.yaml            # Release archives, completions, man page
 ├── go.mod
 ├── Dockerfile

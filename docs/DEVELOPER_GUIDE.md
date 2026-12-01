@@ -73,7 +73,7 @@ subenum/
 │   │   ├── bug_report.yml      # Structured bug report form
 │   │   ├── feature_request.yml # Feature proposal form
 │   │   └── config.yml          # Issue chooser settings
-│   ├── scripts/                # check-links.py, release-notes.sh
+│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh
 │   ├── CODE_OF_CONDUCT.md      # Contributor Covenant v2.1
 │   ├── CONTRIBUTING.md         # Points to docs/CONTRIBUTING.md
 │   ├── FUNDING.yml
@@ -90,7 +90,8 @@ subenum/
 │   ├── DOCUMENTATION_STRUCTURE.md
 │   ├── ROADMAP.md              # Planned work
 │   ├── docker.md               # Container setup and volume mounting
-│   ├── start.md, cli.md, pipelines.md, library.md, labs.md, monitoring.md, mcp.md  # User guides
+│   ├── start.md, cli.md, output.md, pipelines.md, library.md, labs.md, monitoring.md, mcp.md  # User guides
+│   ├── schemas/                # JSON Schemas of a result and the -stats report
 │   ├── _config.yml             # Jekyll config for GitHub Pages
 │   ├── _data/nav.yml           # Site navigation: sidebar, footer, search, reading order
 │   ├── _includes/, _layouts/, assets/  # Jekyll site templates, CSS, JS, images
@@ -116,13 +117,16 @@ subenum/
 │   │   ├── resolver.go         # NewResolver, Lookup (ResolveTypes, Resolve, CheckWildcard,
 │   │   │                       # FingerprintWildcard), Classify, ParseTypes
 │   │   ├── transport.go        # UDP (TCP fallback), DNS over TLS, DNS over HTTPS dialers
+│   │   ├── cname.go            # lookupCNAME: a CNAME query of its own
+│   │   ├── https.go            # lookupHTTPS: HTTPS records and their AliasMode targets
+│   │   ├── ptr.go              # PTR lookups for -ptr
 │   │   ├── axfr.go             # Transfer: AXFR zone transfer over TCP (-axfr)
 │   │   ├── nsec.go             # ProbeDenial: is the zone NSEC-walkable (-axfr)
 │   │   ├── nsecwalk.go         # WalkNSEC: list a plain-NSEC zone (-nsec-walk)
 │   │   ├── referral.go         # AskDelegation: a name's delegation, asked without recursion
 │   │   ├── pool.go             # Pool: the -r resolver pool (benching, canaries, second opinions)
 │   │   ├── ratelimit.go        # RateLimiter, WithLimiter (per-wire-query pacing)
-│   │   ├── takeover.go         # TakeoverProvider, TakeoverHint (dangling CNAMEs and NS delegations)
+│   │   ├── takeover.go         # TakeoverProvider, TakeoverHint (dangling CNAME, NS, SRV and HTTPS targets)
 │   │   ├── scope.go            # AddressScope, InternalScope: non-public address scopes
 │   │   ├── simulate.go         # Simulation.Resolve (seeded synthetic DNS)
 │   │   ├── testdns_test.go     # Table-driven wrapper over internal/dnstest
@@ -179,6 +183,7 @@ subenum/
 ├── tools/
 │   ├── wordlist-gen.go         # Custom wordlist generator utility
 │   ├── wordlist-gen_test.go    # Generator tests
+│   ├── demo-svg.py, highlights-svg.py  # Render the README demo and highlight SVGs
 │   ├── licenses/               # THIRD_PARTY_LICENSES generator, run at release time
 │   └── README.md               # Wordlist generator docs
 ├── .gitattributes              # Line-ending normalization rules
@@ -187,6 +192,7 @@ subenum/
 ├── .goreleaser.yaml            # Release archives, completions, man page
 ├── main.go                     # Entry point: calls internal/cli (keeps go install at the module root)
 ├── action.yml                  # GitHub Action
+├── Formula/, bucket/           # Homebrew formula and Scoop manifest, updated on release
 ├── CITATION.cff                # Citation metadata
 ├── go.mod / go.sum             # Go module (Bubble Tea TUI is linked into every binary)
 ├── Dockerfile                  # Multi-stage distroless static nonroot build

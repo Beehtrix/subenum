@@ -109,7 +109,7 @@ type Config struct {
 	Depth int
 
 	// FollowRecords also looks up the names under the domain that a found
-	// name's CNAME, MX or NS records point at, once each, unless they are
+	// name's CNAME, MX, NS or HTTPS records point at, once each, unless they are
 	// already candidates, within MaxQueries. Their results' Sources are
 	// "records" (#432).
 	FollowRecords bool

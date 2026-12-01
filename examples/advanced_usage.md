@@ -277,7 +277,7 @@ Emits a single JSON array of objects, each with the subdomain and its resolved r
 ]
 ```
 
-`sources` names what proposed the name: `wordlist`, `ct`, `wayback`, `certspotter` and `axfr`, every one that had it, or `permute` alone for a `-permute` hit.
+`sources` names what proposed the name: `wordlist`, `ct`, `wayback`, `certspotter`, `axfr`, `nsec` and `srv`, every one that had it, or `permute` alone for a `-permute` hit, `records` for a `-follow-records` hit and `ptr` for a `-ptr` hit. Real runs also add `first_seen` and `last_seen`, and `-dL` runs `target`; [docs/output.md](../docs/output.md) lists every field.
 
 JSON is streamed: each element is written as it is found, and the array is closed when the scan ends, so a run interrupted with Ctrl+C still leaves a valid document.
 
@@ -290,18 +290,20 @@ Streams a header followed by one row per record. The first three columns are alw
 | `simulated` | `-simulate` (every row is `true`) |
 | `takeover_candidate` | `-type` includes `CNAME`, `NS`, `SRV` or `HTTPS` (see takeover hints in the README) |
 | `change` | `-diff` (`added`, `removed` or, with `-diff-records`, `changed`) |
-| `sources` | always, last: what proposed the name, joined with `;` (empty for a `removed` row) |
+| `sources` | scan results: what proposed the name, joined with `;` (empty for a `removed` row) |
+| `target` | `-dL`: the scanned domain that found the name |
+| `first_seen`, `last_seen` | real runs (not `-simulate`): when the name was first and last seen |
 
 ```bash
 ./subenum -w wordlist.txt -format csv -o results.csv example.com
 ```
 
 ```csv
-subdomain,type,value,sources
-www.example.com,A,93.184.216.34,wordlist
+subdomain,type,value,sources,first_seen,last_seen
+www.example.com,A,93.184.216.34,wordlist,2026-12-01T09:00:00Z,2026-12-01T09:00:00Z
 ```
 
-With `-type A,CNAME` the header is `subdomain,type,value,takeover_candidate,sources`. Read columns by header name rather than position.
+With `-type A,CNAME` the header is `subdomain,type,value,takeover_candidate,sources,first_seen,last_seen`. Read columns by header name rather than position; [docs/output.md](../docs/output.md) lists every column.
 
 ## Continuous Integration / Automated Testing
 

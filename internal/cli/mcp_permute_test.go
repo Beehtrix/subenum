@@ -172,3 +172,60 @@ func TestMCPAXFRFlag(t *testing.T) {
 		t.Error("scan's schema has no zone_transfer with -axfr")
 	}
 }
+
+// TestE2EMCPLabZoneArguments covers #475: lab_scan practises Labs 7 and 8.
+// zone_transfer finds the names no wordlist holds in lab7, nsec_walk lists
+// them in lab8, and each is reported like scan's zone_transfer.
+func TestE2EMCPLabZoneArguments(t *testing.T) {
+	t.Parallel()
+	_, replies := runMCPSession(t, []string{"-max-queries", "1000"},
+		mcpCall{"lab_scan", `{"scenario": "lab7-zone-transfer", "words": ["www"], "types": ["A"], "zone_transfer": true}`},
+		mcpCall{"lab_scan", `{"scenario": "lab8-nsec-walk", "words": ["www"], "types": ["A"], "nsec_walk": true}`},
+		mcpCall{"lab_scan", `{"scenario": "lab8-nsec-walk", "words": ["www"], "types": ["A"]}`},
+	)
+	transfer := mcpReportOf(t, replies[0])
+	if z := transfer.ZoneTransfer; z == nil || z.Names == 0 || len(z.Allowed) == 0 || z.Error != "" {
+		t.Errorf("lab7 zone_transfer: %+v", transfer.ZoneTransfer)
+	}
+	if names := reportNames(transfer); !slices.Contains(names, "billing-legacy") || !slices.Contains(names, "k8s-ingress-eu2") {
+		t.Errorf("lab7 results %v lack the transferred names", names)
+	}
+
+	walk := mcpReportOf(t, replies[1])
+	if w := walk.NSECWalk; w == nil || w.Names < 5 || w.Stop != "" || w.Error != "" || w.Queries == 0 {
+		t.Errorf("lab8 nsec_walk: %+v", walk.NSECWalk)
+	}
+	if names := reportNames(walk); !slices.Contains(names, "payroll-archive") || !slices.Contains(names, "qa.build-farm") {
+		t.Errorf("lab8 results %v lack the walked names", names)
+	}
+	if walk.ZoneTransfer != nil {
+		t.Errorf("nsec_walk alone reported a zone transfer: %+v", walk.ZoneTransfer)
+	}
+
+	plain := mcpReportOf(t, replies[2])
+	if plain.NSECWalk != nil || slices.Contains(reportNames(plain), "payroll-archive") {
+		t.Errorf("without nsec_walk: walk %+v, names %v", plain.NSECWalk, reportNames(plain))
+	}
+}
+
+// TestMCPScanNSECWalkNeedsAXFR covers #475: scan's nsec_walk is behind the
+// operator's -axfr opt-in, like zone_transfer.
+func TestMCPScanNSECWalkNeedsAXFR(t *testing.T) {
+	t.Parallel()
+	srv := mcpTestZone(t, "example.test", nil, nil)
+	cfg := mcpConfig{allow: []string{"example.test"}, dnsServer: srv.Addr, maxQueries: 100, rate: 1000,
+		maxDuration: time.Minute, timeout: 5 * time.Second, maxCalls: 10}
+	r := scanTool(cfg).Call(t.Context(), json.RawMessage(`{"domain": "example.test", "words": ["www"], "nsec_walk": true}`))
+	if !r.IsError || !strings.Contains(r.Text, "the operator did not start the server with -axfr") {
+		t.Errorf("nsec_walk without -axfr: %+v", r)
+	}
+	cfg.axfr = true
+	report := callReport(t, func() (string, bool) {
+		r := scanTool(cfg).Call(t.Context(), json.RawMessage(`{"domain": "example.test", "words": ["www"], "types": ["A"], "nsec_walk": true}`))
+		return r.Text, r.IsError
+	})
+	// The test zone is unsigned: the walk does not run, and says why.
+	if w := report.NSECWalk; w == nil || w.Names != 0 || w.Stop == "" {
+		t.Errorf("unsigned zone nsec_walk: %+v", report.NSECWalk)
+	}
+}

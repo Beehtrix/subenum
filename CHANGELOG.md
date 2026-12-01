@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `subenum mcp`: `lab_scan` takes `zone_transfer` and `nsec_walk`, so an agent can practise Labs 7 and 8, and under `-axfr` `scan` takes `nsec_walk` too, walking a plain-NSEC zone before the scan. The walk is paced by `-rate`, its queries come out of `max_queries`, and the report's new `nsec_walk` gives the names it listed, the queries sent and why it stopped (#475).
+
 ### Changed
 - The `-permute` and `-ptr` passes (and the TUI's permutation pass) reuse the main pass's wildcard check of the same target instead of sending the wildcard probes again, so each extra pass sends only its apex lookup before it starts; wildcard filtering is unchanged (#464).
 

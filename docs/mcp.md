@@ -36,7 +36,10 @@ interface. No traffic leaves the machine, so it is always offered and always
 safe. It is the place for an agent to learn what wildcards, rate limits and a
 failing resolver do to a scan. Its `scenario` argument describes each
 scenario, from the opening comment of its zone file, so an agent can pick one
-and explain it.
+and explain it. Its `zone_transfer` and `nsec_walk` arguments ask the lab
+zone's name servers first, as `-axfr` and `-nsec-walk` do, so an agent can
+practise Lab 7 (`lab7-zone-transfer`) and Lab 8 (`lab8-nsec-walk`); the lab
+server answers for the name servers, so they need no operator opt-in.
 
 **`scan`** enumerates a real domain through the operator's resolver. It is
 offered only when `-allow` names at least one domain, and it refuses any domain
@@ -108,7 +111,7 @@ subenum mcp -allow example.com,example.org    # adds scan, for these domains
 | `-max-duration` | 2m | Longest one call may scan |
 | `-timeout` | 1000 | Live-scan lookup timeout in milliseconds |
 | `-sources` | none | Passive sources (`ct`, `wayback`, `certspotter`) a `scan` call may ask for |
-| `-axfr` | off | Let a `scan` call ask the domain's name servers for a zone transfer (`zone_transfer`) |
+| `-axfr` | off | Let a `scan` call ask the domain's name servers for a zone transfer (`zone_transfer`) or walk its NSEC chain (`nsec_walk`) |
 | `-max-calls` | 100 | Most `scan` calls one session may make; with `-max-queries` it caps the session's live lookups. A call refused for its arguments (`not_run` before any query) does not count |
 
 Passive sources are off unless you enable them, because they send the domain
@@ -126,8 +129,14 @@ the names a transfer gives are verified by a lookup like a source's, and the
 report's `zone_transfer` lists the name servers that `allowed` one (anyone
 can then list the zone, a finding in itself) and the zone's `denial`
 (`nsec` means it can be walked). Name servers under `exclude` are not asked.
-Without `-axfr`, a call that sets it is refused. `lab_scan` has no
-`zone_transfer` yet; the command line practises transfers in Lab 7.
+`-axfr` also gives `scan` an `nsec_walk` argument, the command line's
+`-nsec-walk`: on a zone signed with plain NSEC it lists every name by walking
+the chain, and the names are verified like a transfer's. The walk is paced by
+`-rate`, stops at `-max-duration`, and its queries come out of the call's
+`max_queries` (the scan keeps at least one name). The report's `nsec_walk`
+gives the `names` it listed, the `queries` sent, and a `stop` reason when it
+ended early or could not run (an NSEC3 or unsigned zone). Without `-axfr`, a
+call that sets `zone_transfer` or `nsec_walk` is refused.
 
 The caps cannot be turned off: `-rate`, `-max-queries`, `-max-duration`,
 `-timeout` and `-max-calls` must be positive. A session is one run of the

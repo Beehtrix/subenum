@@ -40,6 +40,7 @@ type mcpReport struct {
 	// ZoneTransfer and Permutation are set when the call asked for them
 	// (#405).
 	ZoneTransfer *mcpZoneTransfer `json:"zone_transfer,omitempty"`
+	NSECWalk     *mcpNSECWalk     `json:"nsec_walk,omitempty"` // nsec_walk calls only (#475)
 	Permutation  *mcpPermutation  `json:"permutation,omitempty"`
 	MaxQueries   int              `json:"max_queries"`
 	Rate         int              `json:"rate,omitempty"`
@@ -55,6 +56,16 @@ type mcpZoneTransfer struct {
 	Allowed []string `json:"allowed"`
 	Denial  string   `json:"denial,omitempty"`
 	Error   string   `json:"error,omitempty"`
+}
+
+// mcpNSECWalk is what a call's nsec_walk listed (#475): how many names
+// the zone's NSEC chain gave, the queries sent to its name servers, and why
+// the walk stopped before the whole chain, or did not run.
+type mcpNSECWalk struct {
+	Names   int    `json:"names"`
+	Queries int64  `json:"queries"`
+	Stop    string `json:"stop,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // mcpPermutation is the permutation pass a call's permute ran after the
@@ -406,6 +417,12 @@ var mcpReportSchema = json.RawMessage(`{
       "denial": {"enum": ["nsec", "nsec3", "none"], "description": "how the zone proves a name does not exist; nsec means anyone can list every name by walking the zone"},
       "error": {"type": "string"}
     }, "required": ["names", "allowed"]},
+    "nsec_walk": {"type": "object", "description": "nsec_walk calls only", "properties": {
+      "names": {"type": "integer", "description": "names the NSEC chain listed; each was looked up like a word"},
+      "queries": {"type": "integer", "description": "queries sent to the zone's name servers, the lookups that found them included; they came out of max_queries"},
+      "stop": {"type": "string", "description": "why the walk ended before listing the whole zone, or did not run (an NSEC3 or unsigned zone cannot be walked)"},
+      "error": {"type": "string"}
+    }, "required": ["names", "queries"]},
     "permutation": {"type": "object", "description": "permute calls only: the pass over variants of the names found", "properties": {
       "candidates": {"type": "integer", "description": "variants not already tested"},
       "tested": {"type": "integer"},

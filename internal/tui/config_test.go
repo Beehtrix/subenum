@@ -141,7 +141,8 @@ func TestSavedConfigFile(t *testing.T) {
   "permute": true,
   "axfr": true,
   "nsec_walk": true,
-  "stats": "run.json"
+  "stats": "run.json",
+  "follow_records": true
 }`},
 		"normalized, hidden and blank rows": {sparse, `{
   "domain": "example.com",

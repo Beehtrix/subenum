@@ -98,6 +98,8 @@ var remediationProps = schemaObject{
 	{"exclude", map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": maxMCPExclude, "description": "Names out of scope that are never queried: one name (mail.example.com) or a branch (*.corp.example.com)."}},
 	{"depth", map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPDepth, "description": "Enumerate the words again under every name found, down to this many levels; default 1, no recursion. Every level stays within max_queries."}},
 	{"permute", map[string]any{"type": "boolean", "description": "After the scan, test variants of the names found (api suggests api-dev, dev-api, api2), as the command line's -permute does, within what is left of max_queries. The report's permutation says what the pass tested; its finds join results."}},
+	{"follow_records", map[string]any{"type": "boolean", "description": "Also look up the names under the domain that a found name's CNAME, MX, NS or HTTPS records point at, once each, within max_queries, as the command line's -follow-records does. Their results come from source records."}},
+	{"srv", map[string]any{"type": "boolean", "description": "Also look up a built-in list of about 50 service names (_sip._tcp, _autodiscover._tcp, _ldap._tcp, ...), as the command line's -srv does; needs SRV in types. They count against max_queries; their results come from source srv."}},
 }
 
 // remediation holds the remediationProps arguments.
@@ -107,6 +109,8 @@ type remediation struct {
 	Exclude           []string `json:"exclude"`
 	Depth             int      `json:"depth"`
 	Permute           bool     `json:"permute"` // run by runMCPCall, not set on the Config (#405)
+	FollowRecords     bool     `json:"follow_records"`
+	SRV               bool     `json:"srv"` // the service names join the call's sources (#476)
 }
 
 // apply checks the arguments and sets them on cfg.
@@ -117,9 +121,17 @@ func (r remediation) apply(cfg *subenum.Config) error {
 	if len(r.Exclude) > maxMCPExclude {
 		return fmt.Errorf("exclude has %d entries; at most %d", len(r.Exclude), maxMCPExclude)
 	}
+	if r.SRV && !slices.ContainsFunc(cfg.Types, func(t string) bool { return strings.EqualFold(t, "SRV") }) {
+		return errors.New("srv needs SRV in types")
+	}
 	cfg.RetryInconclusive, cfg.AutoRate, cfg.Exclude = r.RetryInconclusive, r.AutoRate, r.Exclude
+	cfg.FollowRecords = r.FollowRecords
 	if r.Depth > 1 {
 		cfg.Recursive, cfg.Depth = true, r.Depth
+	}
+	if r.SRV {
+		// Looked up like words, under the domain, as -srv's are (#419, #476).
+		cfg.Sources = append(cfg.Sources, namesSource{name: candidates.SRV, names: srvNames()})
 	}
 	return nil
 }

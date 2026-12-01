@@ -36,10 +36,11 @@ const (
 	fieldAttempts
 	fieldTypes
 	fieldRecursive
-	fieldDepth    // only reachable when Recursive is ON
-	fieldPermute  // -permute (#274)
-	fieldAXFR     // -axfr (#418)
-	fieldNSECWalk // -nsec-walk (#418)
+	fieldDepth         // only reachable when Recursive is ON
+	fieldPermute       // -permute (#274)
+	fieldAXFR          // -axfr (#418)
+	fieldNSECWalk      // -nsec-walk (#418)
+	fieldFollowRecords // -follow-records (#476)
 	fieldRate
 	fieldAutoRate // -auto-rate (#274)
 	fieldMaxQueries
@@ -119,6 +120,8 @@ var formFields = [fieldCount]formField{
 		saved: func(c *savedConfig) any { return &c.AXFR }},
 	fieldNSECWalk: {label: "NSEC Walk", flag: "nsec-walk", kind: toggleField,
 		saved: func(c *savedConfig) any { return &c.NSECWalk }},
+	fieldFollowRecords: {label: "Follow Records", flag: "follow-records", kind: toggleField,
+		saved: func(c *savedConfig) any { return &c.FollowRecords }},
 	fieldRate: {setting: scan.SettingRate, kind: textField, placeholder: "0 = unlimited", def: "0",
 		saved: func(c *savedConfig) any { return &c.Rate }},
 	fieldAutoRate: {label: "Auto Rate", flag: "auto-rate", kind: toggleField,
@@ -671,6 +674,8 @@ func (m *formModel) validate() (formValues, string) {
 				MaxQueries:  maxQueries,
 				Exclude:     exclude,
 				NoAbort:     m.toggles[fieldNoAbort],
+				// Names a found name's records point at (#432, #476).
+				FollowRecords: m.toggles[fieldFollowRecords],
 
 				RetryInconclusive: m.toggles[fieldRetryIncon],
 			},

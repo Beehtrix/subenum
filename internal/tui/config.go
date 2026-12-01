@@ -45,6 +45,8 @@ type savedConfig struct {
 	AXFR     bool   `json:"axfr,omitempty"`
 	NSECWalk bool   `json:"nsec_walk,omitempty"`
 	Stats    string `json:"stats,omitempty"`
+	// FollowRecords is -follow-records (#476).
+	FollowRecords bool `json:"follow_records,omitempty"`
 }
 
 // durationText is how a max duration is saved: "" for none, so the form

@@ -400,6 +400,7 @@ func TestFormViewRows(t *testing.T) {
 		"  Permute:            OFF",
 		"  Zone Transfer:      OFF",
 		"  NSEC Walk:          OFF",
+		"  Follow Records:     OFF",
 		"  Rate (qps):         > 0",
 		"  Auto Rate:          OFF",
 		"  Max Names:          > 0",
@@ -547,7 +548,6 @@ func TestOptionsSetsEveryField(t *testing.T) {
 		"Resolver":          "scan.Run builds the resolver from DNSServer",
 		"ZoneServer":        "the TUI does not run labs (-simulate-zone)",
 		"RecursiveEntries":  "the form has no -recursive-w field; every level uses the wordlist",
-		"FollowRecords":     "the form has no -follow-records field",
 		"ResumeFollow":      "the TUI does not resume interrupted scans",
 		"Extra":             "the scan takes the source names joined to the wordlist (Set.Entries): one scan, no list shared across targets",
 	}

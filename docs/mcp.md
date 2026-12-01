@@ -84,6 +84,13 @@ scan, and `depth` (up to 3) enumerates again under the names found. The report
 counts `retried`, `recovered`, `rate_backoffs` and `excluded`. Every one of
 these stays within `max_queries` and `-max-duration`.
 
+`follow_records` and `srv`, on `scan` and `lab_scan`, are the command line's
+`-follow-records` and `-srv`: the first also looks up the names under the
+domain that a found name's CNAME, MX, NS or HTTPS records point at, the second
+a built-in list of about 50 service names (`_sip._tcp`, `_ldap._tcp`, ...)
+and needs `SRV` in `types`. Both stay within `max_queries`; Lab 11
+(`lab11-srv`) practises `srv`.
+
 `permute`, on `scan` and `lab_scan`, adds a second pass after the scan, as the
 command line's `-permute` does: it tests variants of the names found (`api`
 suggests `api-dev`, `dev-api`, `api2`) that the scan did not already test,

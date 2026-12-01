@@ -229,3 +229,29 @@ func TestMCPScanNSECWalkNeedsAXFR(t *testing.T) {
 		t.Errorf("unsigned zone nsec_walk: %+v", report.NSECWalk)
 	}
 }
+
+// TestE2EMCPSRVAndFollowRecords covers #476: lab_scan and scan take srv and
+// follow_records, as the command line's -srv and -follow-records. In lab11,
+// srv finds the three services a host-name list misses, and srv without SRV
+// in types is refused; in lab1, follow_records finds an alias's target.
+func TestE2EMCPSRVAndFollowRecords(t *testing.T) {
+	t.Parallel()
+	_, replies := runMCPSession(t, []string{"-max-queries", "1000"},
+		mcpCall{"lab_scan", `{"scenario": "lab11-srv", "words": ["www"], "types": ["A", "SRV"], "srv": true}`},
+		mcpCall{"lab_scan", `{"scenario": "lab11-srv", "words": ["www"], "types": ["A"], "srv": true}`},
+		mcpCall{"lab_scan", `{"scenario": "lab1-first-scan", "words": ["shop"], "types": ["A", "CNAME"], "follow_records": true}`},
+	)
+	names := reportNames(mcpReportOf(t, replies[0]))
+	for _, want := range []string{"_sip._tcp", "_ldap._tcp", "_autodiscover._tcp"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("srv: results %v lack %s", names, want)
+		}
+	}
+	if text, isErr := toolText(t, replies[1]); !isErr || !strings.Contains(text, "srv needs SRV in types") {
+		t.Errorf("srv without SRV in types: isError %v, %s", isErr, text)
+	}
+	// In lab1, shop is an alias for www, which no word names.
+	if names := reportNames(mcpReportOf(t, replies[2])); !slices.Contains(names, "www") {
+		t.Errorf("follow_records: results %v lack the CNAME target www", names)
+	}
+}

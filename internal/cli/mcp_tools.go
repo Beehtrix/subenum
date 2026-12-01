@@ -342,11 +342,8 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 // command line's -axfr does, skipping those exclude rules out of scope
 // (#405). It returns the report's summary and the names the transfers gave.
 func mcpZoneTransferOf(ctx context.Context, cfg mcpConfig, domain string, exclude []string) (*mcpZoneTransfer, []string) {
-	port := cfg.transferPort
-	if port == "" {
-		port = "53"
-	}
-	r := axfr.Try(ctx, domain, axfr.Options{Resolver: cfg.dnsServer, Port: port, Timeout: cfg.timeout, Skip: scan.Excluder(exclude)})
+	// An empty transferPort is axfr.Try's default, port 53 (#472).
+	r := axfr.Try(ctx, domain, axfr.Options{Resolver: cfg.dnsServer, Port: cfg.transferPort, Timeout: cfg.timeout, Skip: scan.Excluder(exclude)})
 	allowed := r.Allowed
 	if allowed == nil {
 		allowed = []string{}

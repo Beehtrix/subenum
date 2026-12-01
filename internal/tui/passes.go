@@ -77,7 +77,8 @@ func (p *permutationPass) summarize(t *output.TargetSummary, interrupted bool, e
 type permutationReadyMsg struct {
 	seeds      int
 	candidates []string
-	tooLong    int // candidates dropped: their full name would pass 253 characters
+	tooLong    int  // candidates dropped: their full name would pass 253 characters
+	capped     bool // the candidates stopped at candidates.MaxPermutations (#472)
 }
 
 // permutationCmd builds the permutation pass's candidates in a tea.Cmd
@@ -85,7 +86,7 @@ type permutationReadyMsg struct {
 // main pass found and the ones the sources proposed; candidates that are
 // entries or seeds already are left out, so nothing is queried twice, and no
 // map as large as the wordlist is built (#321).
-func permutationCmd(domain string, entries, found []string, cands *candidates.Set) tea.Cmd {
+func permutationCmd(domain string, entries, extra, found []string, cands *candidates.Set) tea.Cmd {
 	return func() tea.Msg {
 		var seeds map[string]struct{}
 		if cands != nil {
@@ -95,8 +96,8 @@ func permutationCmd(domain string, entries, found []string, cands *candidates.Se
 		if len(rel) == 0 {
 			return permutationReadyMsg{}
 		}
-		perms, tooLong, _ := candidates.Permutations(domain, nil, entries, rel)
-		return permutationReadyMsg{seeds: len(rel), candidates: perms, tooLong: tooLong}
+		perms, tooLong, capped := candidates.Permutations(domain, nil, entries, rel, extra)
+		return permutationReadyMsg{seeds: len(rel), candidates: perms, tooLong: tooLong, capped: capped}
 	}
 }
 

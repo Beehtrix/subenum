@@ -598,6 +598,9 @@ func (m scanViewModel) failed() bool {
 type wordlistLoadedMsg struct {
 	cfg     formValues
 	entries []string
+	// extra are the names the sources and the zone added, tried after
+	// entries: kept apart so the wordlist is not copied (#365, #472).
+	extra   []string
 	skipped int
 	err     error
 	pool    *dns.Pool // built from the Resolver Pool file, if one is set (#195)

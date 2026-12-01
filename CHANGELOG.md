@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - The `-permute` and `-ptr` passes (and the TUI's permutation pass) reuse the main pass's wildcard check of the same target instead of sending the wildcard probes again, so each extra pass sends only its apex lookup before it starts; wildcard filtering is unchanged (#464).
 
+### Fixed
+- TUI: the permutation pass now says when its seed names give more than 1,000,000 candidates and it stops building them there, as the command line does, and the names the sources, zone transfer and NSEC walk add are no longer merged into a copy of the whole wordlist (#472).
+
 ## [0.13.0] - 2026-11-29
 
 ### Added

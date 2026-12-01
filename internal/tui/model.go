@@ -57,7 +57,8 @@ type Model struct {
 	lookups  []sourceLookup  // the passive sources asked, in order
 	cands    *candidates.Set // who proposed each name a source had; nil without sources
 	foundBy  map[string]int  // results per source that proposed them
-	entries  []string        // the main pass's candidates, not permuted again
+	entries  []string        // the main pass's wordlist entries, not permuted again
+	extra    []string        // the names the sources and the zone added, not permuted again either
 	names    []string        // the main pass's results: permutation seeds
 	pool     *dns.Pool       // the resolver pool, for the permutation pass too
 	deadline time.Time       // Max Duration's end, shared by both passes
@@ -244,7 +245,7 @@ func loadWordlistCmd(vals formValues, o Options) tea.Cmd {
 				z.addedNSEC = msg.cands.Add(candidates.NSEC, z.Walked)
 			}
 		}
-		msg.entries = msg.cands.Entries()
+		msg.entries, msg.extra = msg.cands.Lists()
 		return msg
 	}
 }
@@ -318,7 +319,7 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 	}
 	m.vals, m.seed, m.started, m.final = vals, seed, time.Now(), scan.Event{}
 	m.lookups, m.cands, m.foundBy = loaded.lookups, loaded.cands, map[string]int{}
-	m.entries, m.names, m.pool, m.deadline, m.zone = entries, nil, pool, time.Time{}, loaded.zone
+	m.entries, m.extra, m.names, m.pool, m.deadline, m.zone = entries, loaded.extra, nil, pool, time.Time{}, loaded.zone
 
 	m.state = stateScan
 	m.scanView = newScanViewModel(m.width, m.height, vals.Simulate)
@@ -378,6 +379,7 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 	}
 
 	opts := vals.options(entries, seed)
+	opts.Extra = loaded.extra
 	opts.Pool = pool
 	if vals.MaxDuration > 0 {
 		// The budget starts with the scan, as -max-duration's starts when the
@@ -495,7 +497,7 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The main pass finished and a permutation pass follows (#274): its
 		// candidates are built off the event loop, and beginPermutation runs
 		// when they arrive.
-		return m, tea.Batch(svCmd, permutationCmd(m.vals.Domain, m.entries, m.names, m.cands))
+		return m, tea.Batch(svCmd, permutationCmd(m.vals.Domain, m.entries, m.extra, m.names, m.cands))
 	case ev.Kind == scan.EventDone && ev.Stopped && m.scanView.main == nil:
 		// The scan stopped before testing candidates (an early error such as a
 		// wildcard zone without Force, #99): close the file without finalizing,
@@ -563,6 +565,9 @@ func (m Model) beginPermutation(msg permutationReadyMsg) (tea.Model, tea.Cmd) {
 		sv.done = true
 		m.finishOutput(*sv.main)
 		return m, nil
+	}
+	if msg.capped {
+		sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: %d seed names give more than %d candidates; the pass stops building them there, taking the seeds in sorted order", msg.seeds, candidates.MaxPermutations)))
 	}
 	if msg.tooLong > 0 {
 		sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: skipped %d candidates longer than 253 characters", msg.tooLong)))

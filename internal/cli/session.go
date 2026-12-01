@@ -53,13 +53,8 @@ type session struct {
 	files   []resultFile   // the open -o files, each with the full current results
 	diff    *differ
 
-	target        string          // the target being scanned, named in each result (#422)
-	targetResults resultLog       // the current target's results: -permute seeds, saved on interrupt
-	takeovers     []output.Result // every target's takeover candidates, for -sarif
-	cands         *candidates.Set // the current target's candidates: what proposed each name (#273)
-	foundBy       map[string]int  // the current target's results per source (#273)
-	restored      map[string]bool // names re-emitted from a -resume state
-	refound       refoundCount    // restored names a resumed pass found again (#156, #408)
+	cur       targetRun       // the target being scanned; scanOneTarget replaces it per target (#473)
+	takeovers []output.Result // every target's takeover candidates, for -sarif
 
 	status        []report.Status
 	results       []targetResult
@@ -82,7 +77,7 @@ func runWith(a runArgs) (code int) {
 	if code, ok := runSubcommand(a.args, a.stdout, a.stderr); ok {
 		return code
 	}
-	s := &session{a: a, restored: map[string]bool{}}
+	s := &session{a: a}
 	if code, done := s.parse(); done {
 		return code
 	}
@@ -663,23 +658,23 @@ func (s *session) emitResult(ev scan.Event, permutation bool) {
 // emitFrom is emitResult for a result whose sources are known, such as a
 // -ptr hit (#436); nil sources are worked out from the event.
 func (s *session) emitFrom(ev scan.Event, permutation bool, sources []string) {
-	if s.restored[ev.Result.Subdomain] {
-		s.refound.add(ev.Result)
+	if s.cur.restored[ev.Result.Subdomain] {
+		s.cur.refound.add(ev.Result)
 		return
 	}
-	res := output.Result{Result: ev.Result, Permutation: permutation, Sources: candidates.FromPermute, Target: s.target}
+	res := output.Result{Result: ev.Result, Permutation: permutation, Sources: candidates.FromPermute, Target: s.cur.target}
 	switch {
 	case sources != nil:
 		res.Sources = sources
 	case ev.Followed:
 		res.Sources = candidates.FromRecords // a found name's record named it (#432)
 	case !permutation:
-		res.Sources = s.cands.SourcesOf(res.Subdomain)
+		res.Sources = s.cur.cands.SourcesOf(res.Subdomain)
 	}
 	for _, src := range res.Sources {
-		s.foundBy[src]++
+		s.cur.foundBy[src]++
 	}
-	s.targetResults.add(res)
+	s.cur.log.add(res)
 	if res.Takeover != "" {
 		s.takeovers = append(s.takeovers, res)
 	}
@@ -745,7 +740,9 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	out := s.out
 	out.SetTarget(target) // JSON diagnostics name it (#198)
 	defer out.SetTarget("")
-	s.target = target
+	// Everything per target starts afresh, so nothing leaks from the
+	// previous -dL target (#408, #473).
+	s.cur = targetRun{target: target, restored: map[string]bool{}, foundBy: map[string]int{}}
 	if len(s.targets) > 1 {
 		out.Info("=== [%d/%d] %s ===", i+1, len(s.targets), target)
 	}
@@ -778,17 +775,14 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	// when the output shows them, -diff compares them (#183), or a resume
 	// follows them again (-follow-records, #432), or -ptr looks up their
 	// addresses (#436).
-	s.targetResults = resultLog{full: s.format != output.FormatText || s.f.showRecords || s.diff != nil || s.f.followRecs || s.f.ptr}
+	s.cur.log = resultLog{full: s.format != output.FormatText || s.f.showRecords || s.diff != nil || s.f.followRecs || s.f.ptr}
 	s.entryDigests[i] = entryDigest(entries)
-	// Restored names are per target: nested -dL targets can both find a
-	// name, and each reports it (#408).
-	s.restored = map[string]bool{}
 	saved := s.resume.target(target)
 	// Passive sources (-ct, -sources) propose names; each is still looked up
 	// like a wordlist entry (#130, #193). One set of the entries serves
 	// every source and the zone transfer (#248).
 	cands := candidates.New(target, entries, s.seeds)
-	s.cands, s.foundBy = cands, map[string]int{}
+	s.cur.cands = cands
 	// A target -exclude rules out is refused by the scan's preflight; it gets
 	// no passive lookup and no zone transfer before that either (#372).
 	inScope := !scan.TargetOutOfScope(s.in.excludes, target)
@@ -849,13 +843,13 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 		if saved.Done {
 			out.Info("%s was finished before the run stopped; %d results restored", target, len(saved.Results))
 			// The report keeps what the finished run found (#315).
-			res := targetResult{done: true, final: mainSaved.event(), sources: sourceInfo, axfr: axfrInfo, foundBy: s.foundBy, permuteOnly: s.f.permuteOnly}
+			res := targetResult{done: true, final: mainSaved.event(), sources: sourceInfo, axfr: axfrInfo, foundBy: s.cur.foundBy, permuteOnly: s.f.permuteOnly}
 			if s.f.permute {
-				res.permutation = finishedPermutation(permuteInput{target: target, entries: entries, extra: extra, found: s.targetResults.mainPassNames(),
+				res.permutation = finishedPermutation(permuteInput{target: target, entries: entries, extra: extra, found: s.cur.log.mainPassNames(),
 					seeds: seeds, words: s.permWords, prev: saved.Permute, restoredHits: restoredHits})
 			}
 			s.results[i] = res
-			s.runs[i] = s.targetResults
+			s.runs[i] = s.cur.log
 			s.anyDone = true
 			s.status[i] = report.StatusOK
 			return true
@@ -866,9 +860,9 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 		case saved.MainDone:
 			out.Info("%s finished its main pass before the run stopped; %d results restored", target, len(saved.Results))
 		default:
-			pass.resumeFrom, pass.resumeNames = saved.RootDone, s.targetResults.mainPassNames()
+			pass.resumeFrom, pass.resumeNames = saved.RootDone, s.cur.log.mainPassNames()
 			if s.f.followRecs {
-				pass.resumeFollow = recordTargets(s.targetResults.results())
+				pass.resumeFollow = recordTargets(s.cur.log.results())
 			}
 			out.Info("Resuming %s at wordlist entry %d of %d (%d results restored)", target, saved.RootDone, len(entries)+len(extra), len(saved.Results))
 		}
@@ -893,21 +887,14 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	// main pass's names only, so a resumed pass rebuilds the same
 	// candidate list, and it resumes from its own position (#107).
 	if s.f.permute && res.done && !res.unfinished() && s.signalCode.Load() == 0 {
-		p := permuteInput{target: target, entries: entries, extra: extra, found: s.targetResults.mainPassNames(), seeds: seeds, words: s.permWords, restoredHits: restoredHits,
+		p := permuteInput{target: target, entries: entries, extra: extra, found: s.cur.log.mainPassNames(), seeds: seeds, words: s.permWords, restoredHits: restoredHits,
 			wildcard: res.final.WildcardCheck}
 		if saved != nil {
 			p.prev = saved.Permute
 		}
-		s.refound = refoundCount{}
 		res.permutation = runPermutationPass(ctx, s, p)
 		if res.permutation == nil && s.f.permuteOnly {
 			out.Info("Permutation pass for %s: no -seeds names under it; nothing to scan", target)
-		}
-		if p := res.permutation; p != nil && s.refound.names > 0 {
-			p.found -= int(s.refound.names)
-			if p.pass.done {
-				p.pass.final = withoutRefound(p.pass.final, s.refound)
-			}
 		}
 		if p := res.permutation; p != nil && p.pass.failed {
 			res.failed = true
@@ -933,7 +920,7 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	}
 	res.sources = sourceInfo
 	res.axfr = axfrInfo
-	res.foundBy = s.foundBy
+	res.foundBy = s.cur.foundBy
 	return s.recordTarget(i, res)
 }
 
@@ -953,7 +940,7 @@ func (s *session) restoreTarget(saved *resumeTarget) (mainSaved *resumePass, res
 			// written before results carried their sources.
 			s.emitFrom(scan.Event{Result: r.Result}, r.Permutation, r.Sources)
 		}
-		s.restored[r.Subdomain] = true
+		s.cur.restored[r.Subdomain] = true
 		if r.Permutation {
 			restoredHits++
 		}
@@ -975,19 +962,38 @@ func (s *session) mainPass(ctx context.Context, p scanPass, saved *resumePass) t
 		p.maxQueries = left
 		saved.handOverPending(&p, s.f.retryIncon)
 	}
-	s.refound = refoundCount{}
-	res := scanTarget(ctx, s, p, s.emitMain)
+	res, refound := s.runPass(ctx, p, s.emitMain)
 	if saved != nil && res.done {
-		res.final = saved.merge(withoutRefound(res.final, s.refound))
+		res.final = saved.merge(withoutRefound(res.final, refound))
 	}
 	return res
+}
+
+// targetRun is the state of the target being scanned: its results and
+// where they came from. scanOneTarget starts a new one for each target.
+type targetRun struct {
+	target   string          // named in each result (#422)
+	log      resultLog       // the target's results: -permute seeds, saved on interrupt
+	cands    *candidates.Set // the target's candidates: what proposed each name (#273)
+	foundBy  map[string]int  // the target's results per source (#273)
+	restored map[string]bool // names re-emitted from a -resume state; nested -dL targets can both find a name, and each reports it (#408)
+	refound  refoundCount    // restored names the running pass found again (#156, #408)
+}
+
+// runPass runs one pass of the current target and returns, with its result,
+// the restored names it found again, which the caller takes out of the
+// pass's counts before merging them with a saved run's (#156, #473).
+func (s *session) runPass(ctx context.Context, p scanPass, emit func(scan.Event)) (targetResult, refoundCount) {
+	s.cur.refound = refoundCount{}
+	res := scanTarget(ctx, s, p, emit)
+	return res, s.cur.refound
 }
 
 // recordTarget stores how target i ended and reports whether to go on to
 // the next target.
 func (s *session) recordTarget(i int, res targetResult) (next bool) {
 	s.results[i] = res
-	s.runs[i] = s.targetResults
+	s.runs[i] = s.cur.log
 	s.anyDone = s.anyDone || res.done
 	s.anyFailed = s.anyFailed || res.failed
 	s.status[i] = report.StatusOK

@@ -1371,3 +1371,35 @@ func TestMergeStatsCoversEveryField(t *testing.T) {
 		}
 	}
 }
+
+// TestE2EResumePerTargetCounts pins #473: a -dL target resumed part way,
+// whose pass finds a restored name again, does not change the next
+// target's counts; restored names and refound counts are per target.
+func TestE2EResumePerTargetCounts(t *testing.T) {
+	t.Parallel()
+	wl := writeFile(t, "wl.txt", "api\napi.dev\n")
+	dl := writeFile(t, "domains.txt", "example.com\ndev.example.com\n")
+	args := []string{"-simulate", "-seed", "5", "-hit-rate", "100", "-t", "1", "-progress=false", "-format", "jsonl", "-w", wl, "-dL", dl}
+	// The first target stopped after its first entry; resuming repeats it,
+	// so its pass finds api.example.com again. The second had not started.
+	path := writeState(t, resumeState{Args: args, Targets: []resumeTarget{
+		{Domain: "example.com", RootDone: 0, Processed: 1, Total: 2, Stats: scan.Stats{Found: 1},
+			Results: []output.Result{{Result: scan.Result{Subdomain: "api.example.com"}, Sources: []string{"wordlist"}}}},
+		{Domain: "dev.example.com"},
+	}})
+	code, out := runCLI(t, "", "-resume", path)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	got, s := jsonlRecords(t, out)
+	perTarget := map[string]int{}
+	for _, r := range got {
+		perTarget[r.Target]++
+	}
+	if perTarget["example.com"] != 2 || perTarget["dev.example.com"] != 2 {
+		t.Errorf("results per target = %v, want 2 each, none twice", perTarget)
+	}
+	if len(s.Targets) != 2 || s.Targets[0].Found != 2 || s.Targets[1].Found != 2 {
+		t.Fatalf("targets = %+v, want 2 found each", s.Targets)
+	}
+}

@@ -190,7 +190,7 @@ func runPTRPass(ctx context.Context, s *session, target string, entries, extra [
 	if s.f.testMode {
 		return res
 	}
-	addrs := ptrAddresses(s.targetResults.results(), fingerprints...)
+	addrs := ptrAddresses(s.cur.log.results(), fingerprints...)
 	if len(addrs) == 0 {
 		out.Info("PTR pass for %s: no public addresses to look up", target)
 		return res
@@ -209,16 +209,16 @@ func runPTRPass(ctx context.Context, s *session, target string, entries, extra [
 	if ctx.Err() != nil {
 		return res
 	}
-	cands := ptrCandidates(target, lk.names, entries, extra, s.targetResults.results(), s.in.excludes)
+	cands := ptrCandidates(target, lk.names, entries, extra, s.cur.log.results(), s.in.excludes)
 	res.candidates = len(cands)
 	out.Info("PTR pass for %s: %d addresses gave %d names, %d of them new under the target", target, lk.asked, len(lk.names), len(cands))
 	if len(cands) == 0 {
 		return res
 	}
-	s.refound = refoundCount{}
-	res.pass = scanTarget(ctx, s, scanPass{domain: target, entries: cands, maxQueries: s.f.maxQueries, flat: true, wildcard: wildcard}, s.emitPTR)
-	if s.refound.names > 0 && res.pass.done {
-		res.pass.final = withoutRefound(res.pass.final, s.refound)
+	var refound refoundCount
+	res.pass, refound = s.runPass(ctx, scanPass{domain: target, entries: cands, maxQueries: s.f.maxQueries, flat: true, wildcard: wildcard}, s.emitPTR)
+	if refound.names > 0 && res.pass.done {
+		res.pass.final = withoutRefound(res.pass.final, refound)
 	}
 	return res
 }

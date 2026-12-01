@@ -140,12 +140,19 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 	} else {
 		out.Info("Permutation pass for %s: %d candidates from %d seed names", target, len(perms), len(rel))
 	}
-	res.pass = scanTarget(ctx, s, pass, func(ev scan.Event) {
+	var refound refoundCount
+	res.pass, refound = s.runPass(ctx, pass, func(ev scan.Event) {
 		res.found++
 		s.emitPermutation(ev)
 	})
 	if p.prev != nil && res.pass.done {
 		res.pass.final = p.prev.merge(res.pass.final)
+	}
+	if refound.names > 0 {
+		res.found -= int(refound.names)
+		if res.pass.done {
+			res.pass.final = withoutRefound(res.pass.final, refound)
+		}
 	}
 	return res
 }

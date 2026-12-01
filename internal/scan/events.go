@@ -104,4 +104,9 @@ type Event struct {
 	// Followed is set on an EventResult for a name a FollowRecords scan
 	// tested because another result's CNAME, MX or NS record named it (#432).
 	Followed bool
+	// WildcardCheck is set on EventDone when the scan's wildcard check of
+	// its root was conclusive (it is nil in simulation, after a failed
+	// check under Force, and on a Stopped scan). Pass it as the next pass's
+	// Config.WildcardCheck to skip the probes for the same target (#464).
+	WildcardCheck *WildcardCheck
 }

@@ -202,14 +202,15 @@ func (in *runtimeInputs) readLines(path string) ([]string, error) {
 type scanPass struct {
 	domain       string
 	entries      []string
-	extra        []string       // tried after entries, such as source names (#365)
-	deepEntries  []string       // -recursive-w entries; nil means entries and extra (#403)
-	maxQueries   int            // this pass's -max-queries budget
-	resumeFrom   int            // set while resuming (#73)
-	resumeNames  []string       // names found before the interrupt
-	resumeFollow []string       // -follow-records targets of those names (#432)
-	flat         bool           // one level deep: -recursive does not apply (#111)
-	retryPrior   []scan.Pending // names the stopped run left for its retry pass (#315)
+	extra        []string            // tried after entries, such as source names (#365)
+	deepEntries  []string            // -recursive-w entries; nil means entries and extra (#403)
+	maxQueries   int                 // this pass's -max-queries budget
+	resumeFrom   int                 // set while resuming (#73)
+	resumeNames  []string            // names found before the interrupt
+	resumeFollow []string            // -follow-records targets of those names (#432)
+	flat         bool                // one level deep: -recursive does not apply (#111)
+	retryPrior   []scan.Pending      // names the stopped run left for its retry pass (#315)
+	wildcard     *scan.WildcardCheck // an earlier pass's wildcard check of domain, reused (#464)
 }
 
 // parseFlags parses args (without the program name). Flags may appear before or
@@ -1024,6 +1025,7 @@ func scanOptions(f cliFlags, in *runtimeInputs, p scanPass, logf dns.Logf) scan.
 			// too, for the names the stopped run left it as well (#315).
 			RetryInconclusive: f.retryIncon,
 			RetryPrior:        p.retryPrior,
+			WildcardCheck:     p.wildcard,
 			// Only the -inconclusive file reads the names (#300).
 			ListInconclusive:  f.inconFile != "",
 			TakeoverProviders: in.providers,

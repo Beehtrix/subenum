@@ -38,6 +38,7 @@ func TestOptionsSetsEveryField(t *testing.T) {
 		"ResumeFrom":    "the library does not resume interrupted scans",
 		"ResumeParents": "the library does not resume interrupted scans",
 		"RetryPrior":    "the library does not resume interrupted scans",
+		"WildcardCheck": "each Run makes its own wildcard check",
 		"ResumeFollow":  "the library does not resume interrupted scans",
 		"Resolver":      "scan.Run builds the resolver from DNSServer",
 		"ZoneServer":    "the library does not run labs; delegation queries go to the zone's name servers",

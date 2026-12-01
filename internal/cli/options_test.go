@@ -34,7 +34,7 @@ func TestScanOptionsSetsEveryField(t *testing.T) {
 	}
 	f.followRecs = true
 	p := scanPass{domain: "example.com", entries: []string{"www"}, extra: []string{"api"}, deepEntries: []string{"x"}, resumeFollow: []string{"lb.example.com"}, maxQueries: 10, resumeFrom: 1, resumeNames: []string{"www.example.com"},
-		retryPrior: []scan.Pending{{Name: "api.example.com", Outcome: dns.OutcomeTimeout}}}
+		retryPrior: []scan.Pending{{Name: "api.example.com", Outcome: dns.OutcomeTimeout}}, wildcard: &scan.WildcardCheck{}}
 	opts := scanOptions(f, in, p, func(string, ...any) {})
 	checkEveryOptionSet(t, opts, cliUnmapped)
 }

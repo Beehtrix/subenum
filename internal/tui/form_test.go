@@ -541,6 +541,7 @@ func TestOptionsSetsEveryField(t *testing.T) {
 		"ResumeFrom":        "the TUI does not resume interrupted scans",
 		"ResumeParents":     "the TUI does not resume interrupted scans",
 		"RetryPrior":        "the TUI does not resume interrupted scans",
+		"WildcardCheck":     "beginPermutation sets it from the main pass's check (#464)",
 		"Verbose":           "the scan screen shows events itself; there is no debug log",
 		"Logf":              "the scan screen shows events itself; there is no debug log",
 		"Resolver":          "scan.Run builds the resolver from DNSServer",

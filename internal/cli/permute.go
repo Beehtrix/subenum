@@ -28,6 +28,7 @@ type permuteInput struct {
 	words        []string            // -permute-w words; nil means the built-in list (#376)
 	prev         *resumePass         // the pass's state from an interrupted run, if it had started
 	restoredHits int                 // permutation results that run already found
+	wildcard     *scan.WildcardCheck // the main pass's wildcard check, reused (#464)
 }
 
 // mainPassNames returns the names of a target's results that the main pass
@@ -121,7 +122,7 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 	// permutation would otherwise be built from the candidate list itself,
 	// giving names such as <candidate>.api-dev.<target>, and multiply the
 	// pass past the recursion ceiling (#111).
-	pass := scanPass{domain: target, entries: perms, maxQueries: s.f.maxQueries, flat: true}
+	pass := scanPass{domain: target, entries: perms, maxQueries: s.f.maxQueries, flat: true, wildcard: p.wildcard}
 	if p.prev != nil {
 		// A copy: the saved state keeps its pending names should this pass
 		// stop before it reports (#315).

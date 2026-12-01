@@ -184,7 +184,7 @@ func ptrCandidates(target string, names, entries, extra []string, found []output
 // The scan is fully guarded (preflight, wildcard filtering, -rate,
 // -max-queries, -max-duration, -exclude). A resumed run does it again: its
 // lookups are few, and names it already found are not reported twice.
-func runPTRPass(ctx context.Context, s *session, target string, entries, extra []string, fingerprints ...[]dns.Record) *ptrResult {
+func runPTRPass(ctx context.Context, s *session, target string, entries, extra []string, wildcard *scan.WildcardCheck, fingerprints ...[]dns.Record) *ptrResult {
 	out := s.out
 	res := &ptrResult{}
 	if s.f.testMode {
@@ -216,7 +216,7 @@ func runPTRPass(ctx context.Context, s *session, target string, entries, extra [
 		return res
 	}
 	s.refound = refoundCount{}
-	res.pass = scanTarget(ctx, s, scanPass{domain: target, entries: cands, maxQueries: s.f.maxQueries, flat: true}, s.emitPTR)
+	res.pass = scanTarget(ctx, s, scanPass{domain: target, entries: cands, maxQueries: s.f.maxQueries, flat: true, wildcard: wildcard}, s.emitPTR)
 	if s.refound.names > 0 && res.pass.done {
 		res.pass.final = withoutRefound(res.pass.final, s.refound)
 	}

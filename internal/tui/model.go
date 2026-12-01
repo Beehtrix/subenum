@@ -575,6 +575,8 @@ func (m Model) beginPermutation(msg permutationReadyMsg) (tea.Model, tea.Cmd) {
 	opts := m.vals.options(msg.candidates, m.seed)
 	opts.Recursive, opts.Depth = false, 1
 	opts.Pool, opts.Deadline = m.pool, m.deadline
+	// The main pass already checked the domain for a wildcard (#464).
+	opts.WildcardCheck = sv.main.WildcardCheck
 
 	ctx, cancel := context.WithCancel(context.Background())
 	if m.cancel != nil {

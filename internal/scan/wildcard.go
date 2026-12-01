@@ -9,6 +9,25 @@ import (
 	"github.com/TMHSDigital/subenum/internal/dns"
 )
 
+// WildcardCheck is the outcome of a conclusive wildcard check of a scan's
+// root: whether it is a wildcard zone, and the fingerprint of its wildcard
+// answers when it ended (the probes' answers and any near misses the scan
+// added). A later pass of the same target reuses it through
+// Config.WildcardCheck instead of probing again (#464).
+type WildcardCheck struct {
+	Wildcard    bool
+	Fingerprint []dns.Record
+}
+
+// checkWildcardRoot fingerprints the scan's root, or reuses the check an
+// earlier pass made of it (Config.WildcardCheck) without sending a query.
+func checkWildcardRoot(ctx context.Context, cfg *Config) (isWildcard bool, probed []dns.Record, err error) {
+	if prior := cfg.WildcardCheck; prior != nil {
+		return prior.Wildcard, prior.Fingerprint, nil
+	}
+	return cfg.lookup(nil).FingerprintWildcard(ctx, cfg.Domain)
+}
+
 type wildcardCache struct {
 	mu    sync.Mutex
 	known map[string]bool

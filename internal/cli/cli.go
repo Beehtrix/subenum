@@ -1074,6 +1074,13 @@ func (r targetResult) unfinished() bool {
 	return r.resolverAbort || (r.done && r.final.Stats.Expired)
 }
 
+// complete reports whether every pass of the target so far ran to its end,
+// so another may follow it: the main pass is done, and neither it nor the
+// -permute pass stopped on -max-duration or a reliability abort (#473).
+func (r targetResult) complete() bool {
+	return r.done && !r.unfinished() && (r.permutation == nil || !r.permutation.pass.unfinished())
+}
+
 // scanTarget runs one pass over a domain and streams its events to the
 // session's writer, and each result to emit.
 func scanTarget(ctx context.Context, s *session, p scanPass, emit func(scan.Event)) (res targetResult) {

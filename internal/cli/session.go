@@ -730,10 +730,11 @@ func (s *session) scanAll(ctx context.Context) {
 	}
 }
 
-// scanOneTarget runs target's main pass and its -permute pass, after
-// restoring what an interrupted run saved for it. It reports whether to go
-// on: after a reliability abort the resolver is overloaded, so the remaining
-// targets are skipped rather than sent to it too (#82).
+// scanOneTarget runs target's passes in order: prepare its candidates,
+// restore what an interrupted run saved for it or run the main pass, then
+// the -permute and -ptr passes when the ones before them allow. It reports
+// whether to go on: after a reliability abort the resolver is overloaded,
+// so the remaining targets are skipped rather than sent to it too (#82).
 // la holds the lookup fetched ahead for it, if any, and takes the next
 // target's.
 func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *lookahead) (next bool) {
@@ -746,6 +747,99 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	if len(s.targets) > 1 {
 		out.Info("=== [%d/%d] %s ===", i+1, len(s.targets), target)
 	}
+	p, ok := s.prepareTarget(ctx, i, target, la)
+	if !ok {
+		return true
+	}
+	var mainSaved *resumePass
+	restoredHits := 0 // permutation results restored from the state
+	if p.saved != nil {
+		var finished bool
+		if mainSaved, restoredHits, finished = s.restoredTarget(i, &p); finished {
+			return true
+		}
+	}
+	var res targetResult
+	switch {
+	case p.saved != nil && p.saved.MainDone:
+		// Scanning it again would re-expand every saved parent under
+		// -recursive, and a name it found anew would change the permutation
+		// candidates the saved position indexes (#358).
+		res = targetResult{done: true, final: mainSaved.event()}
+	case s.f.permuteOnly:
+		// -permute-only has no main pass: the -seeds permutations are the
+		// run's only candidates (#376).
+		res = targetResult{done: true, final: scan.Event{Kind: scan.EventDone}}
+	default:
+		res = s.mainPass(ctx, p.pass, mainSaved)
+	}
+	res.permuteOnly = s.f.permuteOnly
+	// -permute: a second pass over permutations of what was found (#72),
+	// skipped after an interrupt, a resolver abort or a spent time budget. Its seeds are the
+	// main pass's names only, so a resumed pass rebuilds the same
+	// candidate list, and it resumes from its own position (#107).
+	if s.f.permute && s.passMayFollow(res) {
+		in := permuteInput{target: target, entries: p.entries, extra: p.extra, found: s.cur.log.mainPassNames(), seeds: p.seeds, words: s.permWords, restoredHits: restoredHits,
+			wildcard: res.final.WildcardCheck}
+		if p.saved != nil {
+			in.prev = p.saved.Permute
+		}
+		res.permutation = runPermutationPass(ctx, s, in)
+		if res.permutation == nil && s.f.permuteOnly {
+			out.Info("Permutation pass for %s: no -seeds names under it; nothing to scan", target)
+		}
+		if perm := res.permutation; perm != nil && perm.pass.failed {
+			res.failed = true
+		}
+	}
+	// -ptr: the PTR records of the addresses found, then a pass over the
+	// names under the target they give (#436), once the passes before it
+	// finished. It is not resumed part way: a resumed run does it again.
+	if s.f.ptr && p.inScope && !res.failed && s.passMayFollow(res) {
+		fingerprints := [][]dns.Record{res.final.Stats.Fingerprint}
+		wildcard := res.final.WildcardCheck
+		if perm := res.permutation; perm != nil && perm.pass.done {
+			fingerprints = append(fingerprints, perm.pass.final.Stats.Fingerprint)
+			if perm.pass.final.WildcardCheck != nil {
+				wildcard = perm.pass.final.WildcardCheck
+			}
+		}
+		res.ptr = runPTRPass(ctx, s, target, p.entries, p.extra, wildcard, fingerprints...)
+		if res.ptr.pass.failed {
+			res.failed = true
+		}
+	}
+	res.sources = p.sources
+	res.axfr = p.axfr
+	res.foundBy = s.cur.foundBy
+	return s.recordTarget(i, res)
+}
+
+// passMayFollow reports whether another pass of the target may run after
+// the ones in res: none was interrupted, and each ran to its end
+// (targetResult.complete).
+func (s *session) passMayFollow(res targetResult) bool {
+	return res.complete() && s.signalCode.Load() == 0
+}
+
+// targetPlan is what prepareTarget gathered for a target before its passes.
+type targetPlan struct {
+	entries []string            // the wordlist's entries for the target
+	extra   []string            // the names the sources, the zone and -srv added, tried after entries
+	seeds   map[string]struct{} // the -permute pass's seeds
+	inScope bool                // -exclude does not rule the target out
+	saved   *resumeTarget       // what an interrupted run saved for it, if anything
+	sources []targetSource      // what each passive source gave
+	axfr    targetAXFR          // what the zone transfer and the NSEC walk gave
+	pass    scanPass            // the main pass
+}
+
+// prepareTarget assembles target's candidates: the wordlist's entries,
+// then what the passive sources, the zone transfer, the NSEC walk and -srv
+// add, in that order, which a resumed run rebuilds. ok is false when the
+// target has nothing to scan; that failure is already recorded.
+func (s *session) prepareTarget(ctx context.Context, i int, target string, la *lookahead) (p targetPlan, ok bool) {
+	out := s.out
 	entries, duplicates, skipped := s.words.For(target)
 	if n := s.words.Suffixed(target); n > 0 && s.f.hostsFile == "" {
 		out.Info("Note: %d wordlist entries ended in %s; used them as prefixes", n, target)
@@ -769,7 +863,7 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 		s.status[i] = report.StatusFailed
 		s.results[i] = targetResult{failed: true, err: reason}
 		s.failedTargets++
-		return true
+		return p, false
 	}
 	// A resumed run re-emits these results; their records are needed only
 	// when the output shows them, -diff compares them (#183), or a resume
@@ -777,7 +871,7 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	// addresses (#436).
 	s.cur.log = resultLog{full: s.format != output.FormatText || s.f.showRecords || s.diff != nil || s.f.followRecs || s.f.ptr}
 	s.entryDigests[i] = entryDigest(entries)
-	saved := s.resume.target(target)
+	p.saved = s.resume.target(target)
 	// Passive sources (-ct, -sources) propose names; each is still looked up
 	// like a wordlist entry (#130, #193). One set of the entries serves
 	// every source and the zone transfer (#248).
@@ -785,42 +879,42 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	s.cur.cands = cands
 	// A target -exclude rules out is refused by the scan's preflight; it gets
 	// no passive lookup and no zone transfer before that either (#372).
-	inScope := !scan.TargetOutOfScope(s.in.excludes, target)
+	p.inScope = !scan.TargetOutOfScope(s.in.excludes, target)
 	// The lookup may have been fetched while the previous target scanned;
 	// its lines were held, and print now, as if it had run here (#365).
 	lookup := la.take(i)
 	if lookup == nil {
-		lookup = s.startLookup(ctx, target, saved, false)
+		lookup = s.startLookup(ctx, target, p.saved, false)
 	}
 	lookup.wait()
-	s.finishLookup(ctx, lookup, target, saved)
+	s.finishLookup(ctx, lookup, target, p.saved)
 	// Only now is the next target's fetched: one lookup at a time.
 	s.fetchAhead(la, i+1)
-	sourceInfo, axfrInfo := lookup.sources, lookup.axfr
+	p.sources, p.axfr = lookup.sources, lookup.axfr
 	lookup.sourceLines.replay(out.Info)
-	for _, src := range sourceInfo {
+	for _, src := range p.sources {
 		added := cands.Add(src.Source, src.Names)
 		if src.Fetched {
 			out.Info("%s", passive.AddedLine(passive.Labels[src.Source], len(src.Names), target, added))
 		}
 	}
 	lookup.axfrLines.replay(out.Info)
-	if s.f.axfr && inScope {
+	if s.f.axfr && p.inScope {
 		// Transferred names are candidates like -ct's: each is still looked
 		// up, so only names that resolve are reported (#85).
-		added := cands.Add(candidates.AXFR, axfrInfo.names)
-		if len(axfrInfo.allowed) > 0 {
-			out.Info("%s", passive.AddedLine("Zone transfer", len(axfrInfo.names), target, added))
+		added := cands.Add(candidates.AXFR, p.axfr.names)
+		if len(p.axfr.allowed) > 0 {
+			out.Info("%s", passive.AddedLine("Zone transfer", len(p.axfr.names), target, added))
 		}
 	}
-	if s.f.nsecWalk && inScope {
+	if s.f.nsecWalk && p.inScope {
 		// Walked names are candidates too, after the transfer's (#437).
-		added := cands.Add(candidates.NSEC, axfrInfo.walked)
-		if len(axfrInfo.walked) > 0 {
-			out.Info("%s", passive.AddedLine("NSEC walk", len(axfrInfo.walked), target, added))
+		added := cands.Add(candidates.NSEC, p.axfr.walked)
+		if len(p.axfr.walked) > 0 {
+			out.Info("%s", passive.AddedLine("NSEC walk", len(p.axfr.walked), target, added))
 		}
 	}
-	if s.f.srv && inScope {
+	if s.f.srv && p.inScope {
 		// Service names are looked up like wordlist entries, after them, so
 		// a resumed scan rebuilds the same list (#419).
 		names := srvNames()
@@ -828,100 +922,51 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	}
 	// The source names stay apart from the wordlist's entries, which every
 	// -dL target shares: joining them would copy the whole list (#365).
-	entries, extra := cands.Lists()
-	seeds := cands.Seeds()
-	pass := scanPass{domain: target, entries: entries, extra: extra, maxQueries: s.f.maxQueries}
+	p.entries, p.extra = cands.Lists()
+	p.seeds = cands.Seeds()
+	p.pass = scanPass{domain: target, entries: p.entries, extra: p.extra, maxQueries: s.f.maxQueries}
 	if s.deepWords != nil {
 		// The name-length limit is the target's, as for -w; a label too
 		// long under a deeper parent fails its lookup like any other.
-		pass.deepEntries, _, _ = s.deepWords.For(target)
+		p.pass.deepEntries, _, _ = s.deepWords.For(target)
 	}
-	var mainSaved *resumePass
-	restoredHits := 0 // permutation results restored from the state
-	if saved != nil {
-		mainSaved, restoredHits = s.restoreTarget(saved)
-		if saved.Done {
-			out.Info("%s was finished before the run stopped; %d results restored", target, len(saved.Results))
-			// The report keeps what the finished run found (#315).
-			res := targetResult{done: true, final: mainSaved.event(), sources: sourceInfo, axfr: axfrInfo, foundBy: s.cur.foundBy, permuteOnly: s.f.permuteOnly}
-			if s.f.permute {
-				res.permutation = finishedPermutation(permuteInput{target: target, entries: entries, extra: extra, found: s.cur.log.mainPassNames(),
-					seeds: seeds, words: s.permWords, prev: saved.Permute, restoredHits: restoredHits})
-			}
-			s.results[i] = res
-			s.runs[i] = s.cur.log
-			s.anyDone = true
-			s.status[i] = report.StatusOK
-			return true
+	return p, true
+}
+
+// restoredTarget brings back what an interrupted run saved for target i
+// (p.saved): its results are re-emitted, and the main pass in p is set to
+// go on where the run stopped. finished reports that the saved run had
+// finished the target, which is then recorded with no pass left to run.
+func (s *session) restoredTarget(i int, p *targetPlan) (mainSaved *resumePass, restoredHits int, finished bool) {
+	out, saved, target := s.out, p.saved, s.cur.target
+	mainSaved, restoredHits = s.restoreTarget(saved)
+	if saved.Done {
+		out.Info("%s was finished before the run stopped; %d results restored", target, len(saved.Results))
+		// The report keeps what the finished run found (#315).
+		res := targetResult{done: true, final: mainSaved.event(), sources: p.sources, axfr: p.axfr, foundBy: s.cur.foundBy, permuteOnly: s.f.permuteOnly}
+		if s.f.permute {
+			res.permutation = finishedPermutation(permuteInput{target: target, entries: p.entries, extra: p.extra, found: s.cur.log.mainPassNames(),
+				seeds: p.seeds, words: s.permWords, prev: saved.Permute, restoredHits: restoredHits})
 		}
-		switch {
-		case s.f.permuteOnly:
-			out.Info("Resuming the -permute-only pass for %s (%d results restored)", target, len(saved.Results))
-		case saved.MainDone:
-			out.Info("%s finished its main pass before the run stopped; %d results restored", target, len(saved.Results))
-		default:
-			pass.resumeFrom, pass.resumeNames = saved.RootDone, s.cur.log.mainPassNames()
-			if s.f.followRecs {
-				pass.resumeFollow = recordTargets(s.cur.log.results())
-			}
-			out.Info("Resuming %s at wordlist entry %d of %d (%d results restored)", target, saved.RootDone, len(entries)+len(extra), len(saved.Results))
-		}
+		s.results[i] = res
+		s.runs[i] = s.cur.log
+		s.anyDone = true
+		s.status[i] = report.StatusOK
+		return mainSaved, restoredHits, true
 	}
-	var res targetResult
 	switch {
-	case saved != nil && saved.MainDone:
-		// Scanning it again would re-expand every saved parent under
-		// -recursive, and a name it found anew would change the permutation
-		// candidates the saved position indexes (#358).
-		res = targetResult{done: true, final: mainSaved.event()}
 	case s.f.permuteOnly:
-		// -permute-only has no main pass: the -seeds permutations are the
-		// run's only candidates (#376).
-		res = targetResult{done: true, final: scan.Event{Kind: scan.EventDone}}
+		out.Info("Resuming the -permute-only pass for %s (%d results restored)", target, len(saved.Results))
+	case saved.MainDone:
+		out.Info("%s finished its main pass before the run stopped; %d results restored", target, len(saved.Results))
 	default:
-		res = s.mainPass(ctx, pass, mainSaved)
+		p.pass.resumeFrom, p.pass.resumeNames = saved.RootDone, s.cur.log.mainPassNames()
+		if s.f.followRecs {
+			p.pass.resumeFollow = recordTargets(s.cur.log.results())
+		}
+		out.Info("Resuming %s at wordlist entry %d of %d (%d results restored)", target, saved.RootDone, len(p.entries)+len(p.extra), len(saved.Results))
 	}
-	res.permuteOnly = s.f.permuteOnly
-	// -permute: a second pass over permutations of what was found (#72),
-	// skipped after an interrupt, a resolver abort or a spent time budget. Its seeds are the
-	// main pass's names only, so a resumed pass rebuilds the same
-	// candidate list, and it resumes from its own position (#107).
-	if s.f.permute && res.done && !res.unfinished() && s.signalCode.Load() == 0 {
-		p := permuteInput{target: target, entries: entries, extra: extra, found: s.cur.log.mainPassNames(), seeds: seeds, words: s.permWords, restoredHits: restoredHits,
-			wildcard: res.final.WildcardCheck}
-		if saved != nil {
-			p.prev = saved.Permute
-		}
-		res.permutation = runPermutationPass(ctx, s, p)
-		if res.permutation == nil && s.f.permuteOnly {
-			out.Info("Permutation pass for %s: no -seeds names under it; nothing to scan", target)
-		}
-		if p := res.permutation; p != nil && p.pass.failed {
-			res.failed = true
-		}
-	}
-	// -ptr: the PTR records of the addresses found, then a pass over the
-	// names under the target they give (#436), once the passes before it
-	// finished. It is not resumed part way: a resumed run does it again.
-	if s.f.ptr && inScope && res.done && !res.failed && !res.unfinished() && s.signalCode.Load() == 0 &&
-		(res.permutation == nil || !res.permutation.pass.unfinished()) {
-		fingerprints := [][]dns.Record{res.final.Stats.Fingerprint}
-		wildcard := res.final.WildcardCheck
-		if p := res.permutation; p != nil && p.pass.done {
-			fingerprints = append(fingerprints, p.pass.final.Stats.Fingerprint)
-			if p.pass.final.WildcardCheck != nil {
-				wildcard = p.pass.final.WildcardCheck
-			}
-		}
-		res.ptr = runPTRPass(ctx, s, target, entries, extra, wildcard, fingerprints...)
-		if res.ptr.pass.failed {
-			res.failed = true
-		}
-	}
-	res.sources = sourceInfo
-	res.axfr = axfrInfo
-	res.foundBy = s.cur.foundBy
-	return s.recordTarget(i, res)
+	return mainSaved, restoredHits, false
 }
 
 // restoreTarget re-emits what was found before the interrupt, so -o and the

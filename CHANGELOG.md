@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TUI: a **Follow Records** toggle, `-follow-records`; `-tui -follow-records` now fills it in instead of warning that the flag is ignored (#476).
 
 ### Changed
+- CI: the weekly Vulncheck workflow has a **Pin freshness** job that lists, as warnings and in its summary, the SHA-pinned actions, digest-pinned images, GoReleaser and golangci-lint versions that a newer release has passed. It reports and never fails on a stale pin (#485).
 - The `-permute` and `-ptr` passes (and the TUI's permutation pass) reuse the main pass's wildcard check of the same target instead of sending the wildcard probes again, so each extra pass sends only its apex lookup before it starts; wildcard filtering is unchanged (#464).
 
 ### Fixed

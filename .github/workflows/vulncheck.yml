@@ -5,6 +5,8 @@ name: Vulncheck
 # hand (#485). This checks weekly, and on demand, against the toolchain
 # releases are built with and against the Docker image's builder, whose Go
 # version is pinned in the Dockerfile and can fall behind.
+# The pins job lists the pinned actions, images and tools that a newer
+# release has passed.
 on:
   schedule:
     - cron: '0 6 * * 1'
@@ -42,3 +44,20 @@ jobs:
       env:
         GOTOOLCHAIN: local
       run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+  # With Dependabot off, nothing else says when a pin fell behind (#485):
+  # this lists the SHA-pinned actions, the digest-pinned images and the
+  # tool versions that a newer release has passed, as warnings and in the
+  # job summary. A stale pin does not fail the job; bumping it stays a
+  # decision.
+  pins:
+    name: Pin freshness
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    - name: List the pins a newer release has passed
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash .github/scripts/pin-freshness.sh

@@ -791,12 +791,12 @@ subenum/
 │   │   ├── codeql.yml          # Weekly CodeQL security analysis
 │   │   ├── devcontainer.yml    # Builds the dev container and runs checks in it
 │   │   ├── fuzz.yml            # Fuzz tests
-│   │   ├── vulncheck.yml       # Weekly govulncheck
+│   │   ├── vulncheck.yml       # Weekly govulncheck and pin-freshness report
 │   │   └── pages.yml           # GitHub Pages deployment
 │   ├── SECURITY.md             # Vulnerability disclosure policy
 │   ├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, FUNDING.yml
 │   ├── ISSUE_TEMPLATE/         # bug_report.yml, feature_request.yml, config.yml
-│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh
+│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh, pin-freshness.sh
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── data/
 │   ├── subdomains-5k.txt       # Bundled default wordlist, embedded by data.go

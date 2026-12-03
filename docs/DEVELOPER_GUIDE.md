@@ -67,13 +67,13 @@ subenum/
 │   │   ├── devcontainer.yml    # Builds the dev container and runs checks in it
 │   │   ├── fuzz.yml            # Weekly (and on-demand) run of every fuzz target
 │   │   ├── pages.yml           # GitHub Pages deployment
-│   │   └── vulncheck.yml       # Weekly govulncheck on the release and Docker builder toolchains
+│   │   └── vulncheck.yml       # Weekly govulncheck on the release and Docker builder toolchains, and the pins a newer release has passed
 │   ├── SECURITY.md             # Vulnerability disclosure policy
 │   ├── ISSUE_TEMPLATE/
 │   │   ├── bug_report.yml      # Structured bug report form
 │   │   ├── feature_request.yml # Feature proposal form
 │   │   └── config.yml          # Issue chooser settings
-│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh
+│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh, pin-freshness.sh
 │   ├── CODE_OF_CONDUCT.md      # Contributor Covenant v2.1
 │   ├── CONTRIBUTING.md         # Points to docs/CONTRIBUTING.md
 │   ├── FUNDING.yml

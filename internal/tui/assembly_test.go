@@ -75,3 +75,39 @@ func TestPermutationCappedNotice(t *testing.T) {
 		t.Errorf("no capped notice in:\n%s", notices)
 	}
 }
+
+// The Service Names toggle adds -srv's names after the wordlist's entries,
+// attributed to "srv", and needs SRV among the record types, as on the
+// command line (#419, #476).
+func TestServiceNamesToggle(t *testing.T) {
+	redirectConfig(t)
+	wl := filepath.Join(t.TempDir(), "wl.txt")
+	if err := os.WriteFile(wl, []byte("www\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := New(Options{Version: "test"})
+	for f, v := range map[int]string{fieldDomain: "example.com", fieldWordlist: wl, fieldTypes: "A,SRV"} {
+		m.form.inputs[f].SetValue(v)
+	}
+	m.form.toggles[fieldSimulate], m.form.toggles[fieldSRV] = true, true
+	_, load := m.Update(keyCtrlR)
+	if load == nil {
+		t.Fatalf("ctrl+r started no load: %q", m.form.err)
+	}
+	loaded, ok := load().(wordlistLoadedMsg)
+	if !ok {
+		t.Fatal("the load did not return a wordlistLoadedMsg")
+	}
+	names := candidates.ServiceNames()
+	if !slices.Equal(loaded.entries, []string{"www"}) || !slices.Equal(loaded.extra, names) || loaded.srvAdded != len(names) {
+		t.Errorf("entries %v, %d extra names, %d added; want www and the %d service names", loaded.entries, len(loaded.extra), loaded.srvAdded, len(names))
+	}
+	if got := loaded.cands.SourcesOf(names[0] + ".example.com"); !slices.Equal(got, []string{candidates.SRV}) {
+		t.Errorf("sources of %s = %v, want [srv]", names[0], got)
+	}
+
+	m.form.inputs[fieldTypes].SetValue("A")
+	if _, errStr := m.form.validate(); !strings.Contains(errStr, "Service Names needs SRV") {
+		t.Errorf("Service Names without SRV: error %q", errStr)
+	}
+}

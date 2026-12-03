@@ -612,6 +612,8 @@ type wordlistLoadedMsg struct {
 	// zone is the Zone Transfer and NSEC Walk fields' answer, its names
 	// already merged into entries; nil when neither ran (#418).
 	zone *zoneAnswer
+	// What the Service Names field added, after every other name (#476).
+	srvNames, srvAdded int
 	// deadline is Max Duration's end when an NSEC walk started the budget
 	// before the scan, as -max-duration's covers the walk (#418).
 	deadline time.Time

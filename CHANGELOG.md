@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `subenum mcp`: `lab_scan` takes `zone_transfer` and `nsec_walk`, so an agent can practise Labs 7 and 8, and under `-axfr` `scan` takes `nsec_walk` too, walking a plain-NSEC zone before the scan. The walk is paced by `-rate`, its queries come out of `max_queries`, and the report's new `nsec_walk` gives the names it listed, the queries sent and why it stopped (#475).
 - `subenum mcp`: `scan` and `lab_scan` take `follow_records` and `srv`, the command line's `-follow-records` and `-srv`, within `max_queries`; `srv` needs `SRV` in `types` (#476).
+- Library: `Config.ServiceNames` and `Config.PTR` are the command line's `-srv` and `-ptr`, run by the same code: the built-in service names join the candidates (`Sources` `srv`), and after the scan the PTR records of the public addresses found are looked up and the names under the domain they give are tested (`Sources` `ptr`). `Stats.PTRAddresses` and `Stats.PTRCandidates` count the pass, and `NoticePTR` events say what a cap left out (#476).
+- `subenum mcp`: `scan` and `lab_scan` take `ptr`, the command line's `-ptr`; the report's new `ptr` gives the addresses looked up and the names tested (#476).
+- TUI: a **Service Names** toggle, `-srv`; it needs `SRV` in **Record Types** (#476).
 - TUI: a **Follow Records** toggle, `-follow-records`; `-tui -follow-records` now fills it in instead of warning that the flag is ignored (#476).
 
 ### Changed

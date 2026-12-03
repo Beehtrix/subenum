@@ -5,6 +5,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -253,5 +254,48 @@ func TestE2EMCPSRVAndFollowRecords(t *testing.T) {
 	// In lab1, shop is an alias for www, which no word names.
 	if names := reportNames(mcpReportOf(t, replies[2])); !slices.Contains(names, "www") {
 		t.Errorf("follow_records: results %v lack the CNAME target www", names)
+	}
+}
+
+// TestE2EMCPPTR covers #476: scan takes ptr, the command line's -ptr, run
+// by the library's pass. A name only a PTR record gives joins the results,
+// a stale PTR name does not, the report's ptr counts the pass, and a
+// permute pass after it does not run the PTR pass again.
+func TestE2EMCPPTR(t *testing.T) {
+	t.Parallel()
+	var ptrQueries atomic.Int32
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Type == dnsmessage.TypePTR {
+			ptrQueries.Add(1)
+		}
+		switch q.Name {
+		case "lab.example":
+			return dnstest.Reply{}
+		case "www.lab.example", "host-12.dc1.lab.example":
+			return dnstest.Reply{A: []string{"192.0.2.10"}}
+		case "10.2.0.192.in-addr.arpa":
+			return dnstest.Reply{PTR: []string{"host-12.dc1.lab.example", "stale-1.lab.example", "other.example.net"}}
+		}
+		return dnstest.NXDomain
+	})
+	_, replies := runMCPSession(t, []string{"-allow", "lab.example", "-dns-server", srv.Addr, "-rate", "1000", "-timeout", "5000", "-max-queries", "1000"},
+		mcpCall{"scan", `{"domain": "lab.example", "words": ["www"], "types": ["A"], "ptr": true, "permute": true}`},
+		mcpCall{"scan", `{"domain": "lab.example", "words": ["www"], "types": ["A"]}`},
+	)
+	r := mcpReportOf(t, replies[0])
+	if want := []string{"host-12.dc1", "www"}; !slices.Equal(reportNames(r), want) {
+		t.Errorf("ptr: names %v, want %v", reportNames(r), want)
+	}
+	if r.PTR == nil || *r.PTR != (mcpPTR{Addresses: 1, Candidates: 2}) {
+		t.Errorf("ptr: report %+v, want 1 address and 2 candidates", r.PTR)
+	}
+	if r.Permutation == nil {
+		t.Error("ptr with permute: no permutation report")
+	}
+	if n := ptrQueries.Load(); n != 1 {
+		t.Errorf("%d PTR queries, want 1: the permutation pass must not look the address up again", n)
+	}
+	if r := mcpReportOf(t, replies[1]); r.PTR != nil || len(r.Results) != 1 {
+		t.Errorf("without ptr: ptr %+v, results %v", r.PTR, reportNames(r))
 	}
 }

@@ -31,7 +31,7 @@ func filledForm(t *testing.T) formModel {
 		fieldDomain: "example.com", fieldWordlist: "words.txt", fieldSources: "ct,wayback",
 		fieldHitRate: "40", fieldDNSServer: "192.0.2.53:53", fieldResolvers: "pool.txt",
 		fieldRatePerResolver: "5", fieldConcurrency: "7", fieldTimeout: "700", fieldAttempts: "2",
-		fieldTypes: "A,CNAME", fieldDepth: "3", fieldRate: "50", fieldMaxQueries: "10",
+		fieldTypes: "A,CNAME,SRV", fieldDepth: "3", fieldRate: "50", fieldMaxQueries: "10",
 		fieldMaxDuration: "1h30m0s", fieldExclude: "vpn.example.com,*.corp.example.com",
 		fieldOutput: "out.json", fieldFormat: "json", fieldStats: "run.json",
 	}
@@ -123,7 +123,7 @@ func TestSavedConfigFile(t *testing.T) {
   "timeout_ms": 700,
   "attempts": 2,
   "hit_rate": 40,
-  "types": "A,CNAME",
+  "types": "A,CNAME,SRV",
   "depth": 3,
   "rate": 50,
   "max_queries": 10,
@@ -142,7 +142,8 @@ func TestSavedConfigFile(t *testing.T) {
   "axfr": true,
   "nsec_walk": true,
   "stats": "run.json",
-  "follow_records": true
+  "follow_records": true,
+  "srv": true
 }`},
 		"normalized, hidden and blank rows": {sparse, `{
   "domain": "example.com",

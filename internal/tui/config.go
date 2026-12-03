@@ -47,6 +47,8 @@ type savedConfig struct {
 	Stats    string `json:"stats,omitempty"`
 	// FollowRecords is -follow-records (#476).
 	FollowRecords bool `json:"follow_records,omitempty"`
+	// SRV is -srv, the Service Names toggle (#476).
+	SRV bool `json:"srv,omitempty"`
 }
 
 // durationText is how a max duration is saved: "" for none, so the form

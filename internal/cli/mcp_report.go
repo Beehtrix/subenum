@@ -42,6 +42,7 @@ type mcpReport struct {
 	ZoneTransfer *mcpZoneTransfer `json:"zone_transfer,omitempty"`
 	NSECWalk     *mcpNSECWalk     `json:"nsec_walk,omitempty"` // nsec_walk calls only (#475)
 	Permutation  *mcpPermutation  `json:"permutation,omitempty"`
+	PTR          *mcpPTR          `json:"ptr,omitempty"` // ptr calls only (#476)
 	MaxQueries   int              `json:"max_queries"`
 	Rate         int              `json:"rate,omitempty"`
 
@@ -66,6 +67,14 @@ type mcpNSECWalk struct {
 	Queries int64  `json:"queries"`
 	Stop    string `json:"stop,omitempty"`
 	Error   string `json:"error,omitempty"`
+}
+
+// mcpPTR is the pass a call's ptr ran after the scan (#476): how many
+// public addresses had their PTR records looked up, and how many names
+// those gave that were then tested. The names found are among results.
+type mcpPTR struct {
+	Addresses  int64 `json:"addresses"`
+	Candidates int64 `json:"candidates"`
 }
 
 // mcpPermutation is the permutation pass a call's permute ran after the
@@ -155,6 +164,9 @@ func runMCPScan(ctx context.Context, cfg subenum.Config, offset int) *mcpReport 
 	report.Skipped = stats.Skipped
 	report.Excluded, report.Retried, report.Recovered, report.Backoffs = stats.Excluded, stats.Retried, stats.Recovered, stats.RateBackoffs
 	report.Wildcard = stats.Wildcard
+	if cfg.PTR {
+		report.PTR = &mcpPTR{Addresses: stats.PTRAddresses, Candidates: stats.PTRCandidates}
+	}
 	report.Verdict, report.Reason = mcpVerdict(stats, report.Error, ctx.Err() != nil)
 	if report.NextOffset = nextOffset(cfg, stats, offset); report.NextOffset > 0 {
 		report.Reason += fmt.Sprintf("; call again with offset %d to test the words after these", report.NextOffset)
@@ -222,6 +234,8 @@ func permutationPass(ctx context.Context, cfg subenum.Config, report *mcpReport,
 	}
 	pcfg := cfg
 	pcfg.Words, pcfg.Sources, pcfg.Recursive, pcfg.Depth = words, nil, false, 0
+	// The scan looked up the service names and ran the PTR pass (#476).
+	pcfg.ServiceNames, pcfg.PTR = false, false
 	if cfg.MaxQueries > 0 {
 		pcfg.MaxQueries = budget
 	}
@@ -432,6 +446,10 @@ var mcpReportSchema = json.RawMessage(`{
       "reason": {"type": "string"},
       "error": {"type": "string"}
     }, "required": ["candidates", "tested", "found", "verdict", "reason"]},
+    "ptr": {"type": "object", "description": "ptr calls only: the pass over the names the found addresses' PTR records gave", "properties": {
+      "addresses": {"type": "integer", "description": "public addresses whose PTR records were looked up"},
+      "candidates": {"type": "integer", "description": "names under the domain those gave that were then tested; the ones that resolved are in results"}
+    }, "required": ["addresses", "candidates"]},
     "max_queries": {"type": "integer"},
     "rate": {"type": "integer"}
   },

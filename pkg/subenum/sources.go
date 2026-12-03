@@ -61,13 +61,13 @@ func sourceLabel(src Source, i int) string {
 	return fmt.Sprintf("Sources[%d]", i)
 }
 
-// withSourceNames asks every source for domain's names at once (#271) and
-// appends the ones entries lack, in the order of sources, in the candidate
+// addSourceNames asks every source for domain's names at once (#271) and
+// adds the ones cands lacks, in the order of sources: cands is the candidate
 // set the command line uses too, which knows who proposed each name (#273).
 // A failed source is reported as a NoticeSource event. ZoneTransfer skips
 // the name servers excluded rules out of scope (#372), and NSECWalk the
 // names too (#437).
-func withSourceNames(ctx context.Context, out chan<- Event, sources []Source, domain string, entries []string, excluded func(string) bool) *candidates.Set {
+func addSourceNames(ctx context.Context, out chan<- Event, cands *candidates.Set, sources []Source, domain string, excluded func(string) bool) {
 	// The command line's fan-out (#355), over the caller's sources.
 	answers := passive.Gather(len(sources), func(i int) ([]string, error) {
 		if sources[i] == nil {
@@ -81,7 +81,6 @@ func withSourceNames(ctx context.Context, out chan<- Event, sources []Source, do
 		}
 		return sources[i].Names(ctx, domain)
 	})
-	cands := candidates.New(domain, entries, nil)
 	for i, a := range answers {
 		switch {
 		case a.Truncated != "":
@@ -95,5 +94,4 @@ func withSourceNames(ctx context.Context, out chan<- Event, sources []Source, do
 		}
 		cands.Add(sourceLabel(sources[i], i), a.Names)
 	}
-	return cands
 }

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/TMHSDigital/subenum/data"
 	"github.com/TMHSDigital/subenum/internal/passive"
 	"github.com/TMHSDigital/subenum/internal/permute"
 	"github.com/TMHSDigital/subenum/internal/wordlist"
@@ -34,6 +35,19 @@ var (
 	FromRecords  = []string{Records}
 	FromPTR      = []string{PTR}
 )
+
+// ServiceNames returns the built-in service names -srv looks up under a
+// target (#419), such as "_sip._tcp": the same list for every front end
+// (#476).
+func ServiceNames() []string {
+	var names []string
+	for line := range strings.Lines(data.SRVServices) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			names = append(names, line)
+		}
+	}
+	return names
+}
 
 // Set is a target's candidate entries and -permute seeds as the passive
 // sources and the zone transfer add names to the wordlist's (#248). No map as

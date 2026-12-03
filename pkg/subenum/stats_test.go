@@ -17,6 +17,10 @@ var engineOnlyStats = map[string]bool{
 	"Pending":  true, // what a CLI -resume retries (#315)
 }
 
+// libraryOnlyStats are Stats fields no scan.Stats field maps to: run sets
+// them from the PTR pass (#476).
+var libraryOnlyStats = map[string]bool{"PTRAddresses": true, "PTRCandidates": true}
+
 // bump changes v away from its current value, whatever its kind.
 func bump(t *testing.T, v reflect.Value) {
 	t.Helper()
@@ -61,7 +65,7 @@ func TestStatsCoversEveryEngineField(t *testing.T) {
 	}
 	got := reflect.ValueOf(stats(all))
 	for i := range got.NumField() {
-		if got.Field(i).IsZero() {
+		if got.Field(i).IsZero() && !libraryOnlyStats[got.Type().Field(i).Name] {
 			t.Errorf("subenum.Stats.%s is never set from scan.Stats", got.Type().Field(i).Name)
 		}
 	}

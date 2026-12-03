@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/TMHSDigital/subenum/data"
+	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/wordlist"
 )
 
@@ -186,15 +187,7 @@ func preparePermuteWords(f cliFlags, in *runtimeInputs) ([]string, error) {
 }
 
 // srvNames returns -srv's built-in service names (#419).
-func srvNames() []string {
-	var names []string
-	for line := range strings.Lines(data.SRVServices) {
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
-			names = append(names, line)
-		}
-	}
-	return names
-}
+func srvNames() []string { return candidates.ServiceNames() }
 
 // countStdin counts the "-" entries in paths.
 func countStdin(paths []string) int {

@@ -114,6 +114,27 @@ type Config struct {
 	// "records" (#432).
 	FollowRecords bool
 
+	// ServiceNames also looks up a built-in list of about 50 service names
+	// ("_sip._tcp", "_autodiscover._tcp", "_ldap._tcp", ...) under the
+	// domain, after Words and the Sources' names, as the CLI's -srv does
+	// (#419). It needs "SRV" among Types. Their results' Sources are "srv",
+	// or "wordlist" too when Words has the name.
+	ServiceNames bool
+
+	// PTR adds a pass after the scan, as the CLI's -ptr does (#436): the PTR
+	// records of the public addresses found are looked up, and the names
+	// under the domain they give are tested like any candidate, unless they
+	// were candidates or found already, so a stale PTR record is never
+	// reported. Their results' Sources are "ptr". The PTR queries go to
+	// Resolver (or the ResolverPool), are paced by Rate, stop at
+	// MaxDuration, and are sent for at most MaxQueries addresses; reverse
+	// names Exclude rules out are not asked. The names tested count toward
+	// MaxQueries with the scan's. The pass is skipped when the scan failed,
+	// was cancelled or ran out of MaxDuration. It needs "A" or "AAAA" among
+	// Types, and is ignored when Simulate is set. KindProgress events start
+	// again for the pass, and the final Stats count both.
+	PTR bool
+
 	// RecursiveWords are the labels a recursive scan tries under each name
 	// it finds, at depth 2 and below, cleaned like Words. Nil uses Words;
 	// a short list makes deep recursion affordable (#403).
@@ -285,6 +306,13 @@ type Stats struct {
 	ParentChecks  int64
 	ParentQueries int64
 
+	// PTRAddresses counts the addresses Config.PTR looked up, and
+	// PTRCandidates the names their PTR records gave that were then tested
+	// (the outcome counters above include them). QueriesSent includes the
+	// PTR queries.
+	PTRAddresses  int64
+	PTRCandidates int64
+
 	PoolHits    int64 // names a ResolverPool member reported
 	Confirmed   int64 // of those, the ones Resolver confirmed
 	Unconfirmed int64 // of those, the ones Resolver said do not exist
@@ -397,6 +425,10 @@ const (
 	// NoticeSource means a Config.Sources lookup failed; the scan went on
 	// without that source's names.
 	NoticeSource
+	// NoticePTR means Config.PTR's pass left something out: addresses
+	// MaxQueries or MaxDuration kept it from looking up, or names it could
+	// not test because MaxQueries was spent.
+	NoticePTR
 )
 
 // String names a notice category.
@@ -414,6 +446,8 @@ func (n Notice) String() string {
 		return "rate"
 	case NoticeSource:
 		return "source"
+	case NoticePTR:
+		return "ptr"
 	}
 	return "none"
 }
@@ -538,28 +572,66 @@ func run(ctx context.Context, cfg Config, tweak func(*scan.Options)) (<-chan Eve
 		var cands *candidates.Set // nil: every result is the wordlist's
 		// A Domain that Exclude rules out is refused by the scan before any
 		// query, so its sources are not asked either (#372).
-		if len(cfg.Sources) > 0 && !cfg.Simulate && !scan.TargetOutOfScope(cfg.Exclude, internal.Domain) {
-			cands = withSourceNames(ctx, out, cfg.Sources, internal.Domain, internal.Entries, scan.Excluder(cfg.Exclude))
+		inScope := !scan.TargetOutOfScope(cfg.Exclude, internal.Domain)
+		sources := len(cfg.Sources) > 0 && !cfg.Simulate
+		if (sources || cfg.ServiceNames) && inScope {
+			cands = candidates.New(internal.Domain, internal.Entries, nil)
+			if sources {
+				addSourceNames(ctx, out, cands, cfg.Sources, internal.Domain, scan.Excluder(cfg.Exclude))
+			}
+			if cfg.ServiceNames {
+				// After every source's names, as on the command line (#419).
+				cands.AddUnseeded(candidates.SRV, candidates.ServiceNames())
+			}
 			// The names stay apart from Words: no copy of the list (#365).
 			internal.Entries, internal.Extra = cands.Lists()
+		}
+		var found *foundLog // what the PTR pass reads; nil without one
+		if cfg.PTR && !cfg.Simulate && inScope {
+			found = &foundLog{}
 		}
 		in := make(chan scan.Event, 64)
 		go scan.Run(ctx, internal.Config, in)
 		// scan.Run always ends with exactly one EventDone (#99), so the
 		// channel ends with exactly one KindDone too.
-		for ev := range in {
-			e := translate(ev)
-			switch {
-			case e.Kind != KindResult:
-			case ev.Followed:
-				e.Result.Sources = candidates.FromRecords // FollowRecords (#432)
-			default:
-				e.Result.Sources = cands.SourcesOf(e.Result.Name)
+		done := relay(ctx, out, in, found, func(ev scan.Event) []string {
+			if ev.Followed {
+				return candidates.FromRecords // FollowRecords (#432)
 			}
-			forward(ctx, out, e)
+			return cands.SourcesOf(ev.Result.Subdomain)
+		})
+		last := translate(done)
+		if found != nil {
+			var pass ptrCounts
+			done, pass = ptrPass(ctx, out, internal, done, found)
+			last = translate(done)
+			last.Stats.PTRAddresses, last.Stats.PTRCandidates = pass.addresses, pass.candidates
 		}
+		forward(ctx, out, last)
 	}()
 	return out, nil
+}
+
+// relay forwards a scan's events to the caller, each result with the
+// sources of names it, and returns the EventDone that ended it instead of
+// forwarding it. found, when non-nil, keeps what the results resolved to.
+func relay(ctx context.Context, out chan<- Event, in <-chan scan.Event, found *foundLog, sources func(scan.Event) []string) (done scan.Event) {
+	for ev := range in {
+		if ev.Kind == scan.EventDone {
+			done = ev
+			continue
+		}
+		e := translate(ev)
+		if e.Kind == KindResult {
+			e.Result.Sources = sources(ev)
+			if found != nil {
+				found.names = append(found.names, ev.Result.Subdomain)
+				found.records = append(found.records, ev.Result.Records)
+			}
+		}
+		forward(ctx, out, e)
+	}
+	return done
 }
 
 // forward hands ev to the caller. Before cancellation it waits for the
@@ -675,6 +747,12 @@ func (c Config) options() (scan.Options, error) {
 	types, err := parseTypes(c.Types)
 	if err != nil {
 		return scan.Options{}, err
+	}
+	if c.ServiceNames && !slices.Contains(types, "SRV") {
+		return scan.Options{}, errors.New(`subenum: ServiceNames needs "SRV" among Types`)
+	}
+	if c.PTR && types != nil && !slices.Contains(types, "A") && !slices.Contains(types, "AAAA") {
+		return scan.Options{}, errors.New(`subenum: PTR needs "A" or "AAAA" among Types, whose addresses it looks up`)
 	}
 
 	words := c.Words

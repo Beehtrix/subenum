@@ -209,7 +209,11 @@ func loadWordlistCmd(vals formValues, o Options) tea.Cmd {
 		// the machine (#274, #418).
 		sources := !vals.Simulate && len(vals.sources) > 0
 		zone := askingZone(vals)
-		if err != nil || poolErr != nil || len(entries) == 0 || !sources && !zone {
+		// The service names are looked up like wordlist entries, in
+		// simulation mode too, unless Exclude rules the domain out, which
+		// the scan's preflight refuses (#419, #476).
+		srv := vals.srv && !scan.TargetOutOfScope(vals.Exclude, vals.Domain)
+		if err != nil || poolErr != nil || len(entries) == 0 || !sources && !zone && !srv {
 			return msg
 		}
 		ctx := context.Background()
@@ -244,6 +248,12 @@ func loadWordlistCmd(vals formValues, o Options) tea.Cmd {
 			if vals.nsecWalk {
 				z.addedNSEC = msg.cands.Add(candidates.NSEC, z.Walked)
 			}
+		}
+		if srv {
+			// After every other name, as on the command line, and not
+			// permuted: a variant of "_sip._tcp" names nothing (#419).
+			names := candidates.ServiceNames()
+			msg.srvNames, msg.srvAdded = len(names), msg.cands.AddUnseeded(candidates.SRV, names)
 		}
 		msg.entries, msg.extra = msg.cands.Lists()
 		return msg
@@ -371,6 +381,10 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 		if vals.nsecWalk && len(z.Walked) > 0 {
 			m.scanView.addMessage(dimStyle.Render(passive.AddedLine("NSEC walk", len(z.Walked), vals.Domain, z.addedNSEC)))
 		}
+	}
+
+	if loaded.srvNames > 0 {
+		m.scanView.addMessage(dimStyle.Render(passive.AddedLine("Service Names", loaded.srvNames, vals.Domain, loaded.srvAdded)))
 	}
 
 	// Same notice as the CLI's, so the TUI user knows which list ran (#288).

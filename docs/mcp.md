@@ -91,6 +91,16 @@ a built-in list of about 50 service names (`_sip._tcp`, `_ldap._tcp`, ...)
 and needs `SRV` in `types`. Both stay within `max_queries`; Lab 11
 (`lab11-srv`) practises `srv`.
 
+`ptr`, on `scan` and `lab_scan`, is the command line's `-ptr`: after the scan,
+the PTR records of the public addresses found are looked up, and the names
+under the domain they give are tested like any word, unless they were tested
+or found already, so a stale PTR record is never reported. It needs `A` or
+`AAAA` in `types`. The PTR queries are sent for at most `max_queries`
+addresses and paced by `-rate`; the names tested count against `max_queries`
+with the scan's. The report's `ptr` gives the `addresses` looked up and the
+`candidates` tested; the names that resolved are in `results`. With `permute`
+too, the PTR pass runs first.
+
 `permute`, on `scan` and `lab_scan`, adds a second pass after the scan, as the
 command line's `-permute` does: it tests variants of the names found (`api`
 suggests `api-dev`, `dev-api`, `api2`) that the scan did not already test,

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,7 @@ const (
 	fieldAXFR          // -axfr (#418)
 	fieldNSECWalk      // -nsec-walk (#418)
 	fieldFollowRecords // -follow-records (#476)
+	fieldSRV           // -srv (#476)
 	fieldRate
 	fieldAutoRate // -auto-rate (#274)
 	fieldMaxQueries
@@ -122,6 +124,8 @@ var formFields = [fieldCount]formField{
 		saved: func(c *savedConfig) any { return &c.NSECWalk }},
 	fieldFollowRecords: {label: "Follow Records", flag: "follow-records", kind: toggleField,
 		saved: func(c *savedConfig) any { return &c.FollowRecords }},
+	fieldSRV: {label: "Service Names", flag: "srv", kind: toggleField,
+		saved: func(c *savedConfig) any { return &c.SRV }},
 	fieldRate: {setting: scan.SettingRate, kind: textField, placeholder: "0 = unlimited", def: "0",
 		saved: func(c *savedConfig) any { return &c.Rate }},
 	fieldAutoRate: {label: "Auto Rate", flag: "auto-rate", kind: toggleField,
@@ -640,6 +644,11 @@ func (m *formModel) validate() (formValues, string) {
 		return formValues{}, err.Error()
 	}
 	keep(fieldTypes, strings.Join(recordTypes, ","))
+	// As -srv without SRV in -type: the names would be looked up for
+	// records that never show their targets (#419).
+	if m.toggles[fieldSRV] && !slices.Contains(recordTypes, "SRV") {
+		return formValues{}, "Service Names needs SRV in Record Types"
+	}
 
 	// Output file is optional; the format applies only to that file and is
 	// validated even when no file is set so a typo is caught early.
@@ -688,6 +697,7 @@ func (m *formModel) validate() (formValues, string) {
 		permute:    m.toggles[fieldPermute],
 		axfr:       m.toggles[fieldAXFR],
 		nsecWalk:   m.toggles[fieldNSECWalk],
+		srv:        m.toggles[fieldSRV],
 		outputFile: outputFile,
 		statsFile:  statsFile,
 		format:     format,
@@ -723,6 +733,7 @@ type formValues struct {
 	permute    bool     // a second pass over permutations of the names found
 	axfr       bool     // ask the zone's name servers for a zone transfer first (#418)
 	nsecWalk   bool     // walk a plain-NSEC zone's chain first (#418)
+	srv        bool     // also look up the built-in service names, as -srv (#476)
 	outputFile string
 	statsFile  string // the run-quality report file, as -stats; "" for none (#418)
 	format     output.Format
@@ -736,5 +747,5 @@ func (v formValues) zoneLookup() bool { return v.axfr || v.nsecWalk }
 // attributed reports whether results say what proposed them: something
 // other than the wordlist can, as on the command line (#274, #418).
 func (v formValues) attributed() bool {
-	return len(v.sources) > 0 || v.permute || v.zoneLookup()
+	return len(v.sources) > 0 || v.permute || v.zoneLookup() || v.srv
 }

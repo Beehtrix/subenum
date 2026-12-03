@@ -402,6 +402,7 @@ func TestFormViewRows(t *testing.T) {
 		"  NSEC Walk:          OFF",
 		"  Follow Records:     OFF",
 		"  Service Names:      OFF",
+		"  PTR Lookups:        OFF",
 		"  Rate (qps):         > 0",
 		"  Auto Rate:          OFF",
 		"  Max Names:          > 0",

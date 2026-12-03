@@ -43,6 +43,7 @@ const (
 	fieldNSECWalk      // -nsec-walk (#418)
 	fieldFollowRecords // -follow-records (#476)
 	fieldSRV           // -srv (#476)
+	fieldPTR           // -ptr (#476)
 	fieldRate
 	fieldAutoRate // -auto-rate (#274)
 	fieldMaxQueries
@@ -126,6 +127,8 @@ var formFields = [fieldCount]formField{
 		saved: func(c *savedConfig) any { return &c.FollowRecords }},
 	fieldSRV: {label: "Service Names", flag: "srv", kind: toggleField,
 		saved: func(c *savedConfig) any { return &c.SRV }},
+	fieldPTR: {label: "PTR Lookups", flag: "ptr", kind: toggleField,
+		saved: func(c *savedConfig) any { return &c.PTR }},
 	fieldRate: {setting: scan.SettingRate, kind: textField, placeholder: "0 = unlimited", def: "0",
 		saved: func(c *savedConfig) any { return &c.Rate }},
 	fieldAutoRate: {label: "Auto Rate", flag: "auto-rate", kind: toggleField,
@@ -649,6 +652,11 @@ func (m *formModel) validate() (formValues, string) {
 	if m.toggles[fieldSRV] && !slices.Contains(recordTypes, "SRV") {
 		return formValues{}, "Service Names needs SRV in Record Types"
 	}
+	// As -ptr without A or AAAA in -type: the pass starts from the
+	// addresses the scan finds (#436).
+	if m.toggles[fieldPTR] && !slices.Contains(recordTypes, "A") && !slices.Contains(recordTypes, "AAAA") {
+		return formValues{}, "PTR Lookups needs A or AAAA in Record Types"
+	}
 
 	// Output file is optional; the format applies only to that file and is
 	// validated even when no file is set so a typo is caught early.
@@ -698,6 +706,7 @@ func (m *formModel) validate() (formValues, string) {
 		axfr:       m.toggles[fieldAXFR],
 		nsecWalk:   m.toggles[fieldNSECWalk],
 		srv:        m.toggles[fieldSRV],
+		ptr:        m.toggles[fieldPTR],
 		outputFile: outputFile,
 		statsFile:  statsFile,
 		format:     format,
@@ -734,6 +743,7 @@ type formValues struct {
 	axfr       bool     // ask the zone's name servers for a zone transfer first (#418)
 	nsecWalk   bool     // walk a plain-NSEC zone's chain first (#418)
 	srv        bool     // also look up the built-in service names, as -srv (#476)
+	ptr        bool     // a PTR pass after the scan, as -ptr (#476)
 	outputFile string
 	statsFile  string // the run-quality report file, as -stats; "" for none (#418)
 	format     output.Format
@@ -747,5 +757,5 @@ func (v formValues) zoneLookup() bool { return v.axfr || v.nsecWalk }
 // attributed reports whether results say what proposed them: something
 // other than the wordlist can, as on the command line (#274, #418).
 func (v formValues) attributed() bool {
-	return len(v.sources) > 0 || v.permute || v.zoneLookup() || v.srv
+	return len(v.sources) > 0 || v.permute || v.zoneLookup() || v.srv || v.ptr
 }

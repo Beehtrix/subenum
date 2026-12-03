@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dnstest"
 	"github.com/TMHSDigital/subenum/internal/output"
+	"github.com/TMHSDigital/subenum/internal/ptrpass"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
 
@@ -422,5 +424,186 @@ func TestPermutationPassSharesMaxNames(t *testing.T) {
 	}
 	if ts.Verdict != scan.VerdictDegraded || !strings.Contains(ts.Reason, "candidates not tested") {
 		t.Errorf("Max Names 2: verdict %q (%s), want degraded: no candidate was tested", ts.Verdict, ts.Reason)
+	}
+}
+
+// TestPTRPass covers #476's PTR Lookups toggle end to end: after the scan,
+// and after the permutation pass when Permute is on, the PTR records of the
+// public addresses found are looked up and the names under the domain they
+// give are tested, attributed to "ptr" and counted in the report as -ptr's
+// are. The names tested share Max Names with the passes before (#478).
+func TestPTRPass(t *testing.T) {
+	redirectConfig(t)
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Type == dnsmessage.TypePTR {
+			if rest, ok := strings.CutSuffix(q.Name, ".2.0.192.in-addr.arpa"); ok {
+				return dnstest.Reply{PTR: []string{"host-" + rest + ".example.com"}}
+			}
+			return dnstest.NXDomain
+		}
+		switch q.Name {
+		case "example.com":
+			return dnstest.Reply{}
+		case "trio.example.com":
+			return dnstest.Reply{A: []string{"192.0.2.10", "192.0.2.11", "192.0.2.12"}}
+		case "host-10.example.com", "host-11.example.com", "host-12.example.com":
+			return dnstest.Reply{A: []string{"198.51.100.1"}}
+		}
+		return dnstest.NXDomain
+	})
+	run := func(permute bool, maxNames string) (scanViewModel, output.TargetSummary, map[string][]string) {
+		t.Helper()
+		dir := t.TempDir()
+		wl, out := filepath.Join(dir, "wl.txt"), filepath.Join(dir, "out.jsonl")
+		if err := os.WriteFile(wl, []byte("trio\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m := New(Options{Version: "test"})
+		sized, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+		m = sized.(Model)
+		for f, v := range map[int]string{
+			fieldDomain: "example.com", fieldWordlist: wl, fieldDNSServer: srv.Addr,
+			fieldTypes: "A", fieldOutput: out, fieldFormat: "jsonl", fieldMaxQueries: maxNames,
+		} {
+			m.form.inputs[f].SetValue(v)
+		}
+		m.form.toggles[fieldPTR], m.form.toggles[fieldPermute] = true, permute
+		next, load := m.Update(keyCtrlR)
+		m = next.(Model)
+		if m.form.err != "" || load == nil {
+			t.Fatalf("ctrl+r: error %q, load started %v", m.form.err, load != nil)
+		}
+		next, listen := m.Update(load())
+		m = drive(t, next.(Model), listen)
+		if !m.scanView.done || m.scanView.failed() {
+			t.Fatalf("done %v, failed %v\n%s", m.scanView.done, m.scanView.failed(), m.scanView.View())
+		}
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+		sources := map[string][]string{}
+		for _, line := range lines[:len(lines)-1] {
+			var r output.Result
+			if err := json.Unmarshal([]byte(line), &r); err != nil {
+				t.Fatalf("result line %q: %v", line, err)
+			}
+			sources[r.Subdomain] = r.Sources
+		}
+		var summary output.Summary
+		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &summary); err != nil || len(summary.Targets) != 1 {
+			t.Fatalf("no report (err %v): %s", err, lines[len(lines)-1])
+		}
+		return m.scanView, summary.Targets[0], sources
+	}
+
+	for _, permute := range []bool{false, true} {
+		sv, ts, sources := run(permute, "0")
+		if sv.found != 4 || ts.PTRAddresses != 3 || ts.PTRQueries < 3 || ts.PTRNames != 3 || ts.PTRFound != 3 || ts.Verdict != scan.VerdictComplete {
+			t.Errorf("permute %v: found %d, ptr_addresses %d, ptr_queries %d, ptr_names %d, ptr_found %d, verdict %q (%s); want 4 names, 3 of them from 3 addresses",
+				permute, sv.found, ts.PTRAddresses, ts.PTRQueries, ts.PTRNames, ts.PTRFound, ts.Verdict, ts.Reason)
+		}
+		if got := sources["host-11.example.com"]; !slices.Equal(got, candidates.FromPTR) {
+			t.Errorf("permute %v: sources of host-11 = %v, want [ptr] (results: %v)", permute, got, sources)
+		}
+		if got := sources["trio.example.com"]; !slices.Equal(got, candidates.FromWordlist) {
+			t.Errorf("permute %v: sources of trio = %v, want [wordlist]", permute, got)
+		}
+		if (ts.Permutation != nil) != permute {
+			t.Errorf("permute %v: report's permutation pass is %+v", permute, ts.Permutation)
+		}
+		notices := strings.Join(sv.messages, "\n")
+		if !strings.Contains(notices, "PTR pass: 3 addresses gave 3 names, 3 of them new under example.com") {
+			t.Errorf("permute %v: scan notices lack the PTR pass's line:\n%s", permute, notices)
+		}
+		if view := sv.View(); !strings.Contains(view, "Done - processed") || !strings.Contains(view, "found 4") {
+			t.Errorf("permute %v: finished screen:\n%s", permute, view)
+		}
+	}
+
+	// One name tested by the scan leaves two of Max Names 3 for the pass.
+	sv, ts, _ := run(false, "3")
+	if sv.found != 3 || ts.PTRNames != 3 || ts.PTRFound != 2 || ts.Verdict != scan.VerdictDegraded || !strings.Contains(ts.Reason, "PTR pass: ") {
+		t.Errorf("Max Names 3: found %d, ptr_names %d, ptr_found %d, verdict %q (%s); want 2 of the 3 names tested and a degraded PTR pass",
+			sv.found, ts.PTRNames, ts.PTRFound, ts.Verdict, ts.Reason)
+	}
+	// Max Names 1 is spent by the scan: one address is asked, its name is not tested.
+	sv, ts, _ = run(false, "1")
+	if sv.found != 1 || ts.PTRAddresses != 1 || ts.PTRNames != 1 || ts.PTRFound != 0 || ts.Verdict != scan.VerdictDegraded {
+		t.Errorf("Max Names 1: found %d, ptr_addresses %d, ptr_names %d, ptr_found %d, verdict %q (%s); want nothing tested by the pass",
+			sv.found, ts.PTRAddresses, ts.PTRNames, ts.PTRFound, ts.Verdict, ts.Reason)
+	}
+	if notices := strings.Join(sv.messages, "\n"); !strings.Contains(notices, "was spent by the scan; 1 names the PTR records gave were not tested") {
+		t.Errorf("Max Names 1: want the untested name counted:\n%s", notices)
+	}
+}
+
+// TestPTRToggleChecks covers the PTR Lookups toggle's form checks (#476):
+// like -ptr it needs A or AAAA among the record types, and it sends no
+// reverse lookups in simulation mode, which the scan screen says.
+func TestPTRToggleChecks(t *testing.T) {
+	redirectConfig(t)
+	wl := filepath.Join(t.TempDir(), "wl.txt")
+	if err := os.WriteFile(wl, []byte("www\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := New(Options{Version: "test"})
+	sized, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = sized.(Model)
+	for f, v := range map[int]string{fieldDomain: "example.com", fieldWordlist: wl, fieldTypes: "CNAME"} {
+		m.form.inputs[f].SetValue(v)
+	}
+	m.form.toggles[fieldSimulate], m.form.toggles[fieldPTR] = true, true
+	if _, errStr := m.form.validate(); !strings.Contains(errStr, "PTR Lookups needs A or AAAA") {
+		t.Errorf("PTR Lookups without A or AAAA: error %q", errStr)
+	}
+
+	m.form.inputs[fieldTypes].SetValue("A")
+	next, load := m.Update(keyCtrlR)
+	m = next.(Model)
+	if m.form.err != "" || load == nil {
+		t.Fatalf("ctrl+r: error %q, load started %v", m.form.err, load != nil)
+	}
+	next, listen := m.Update(load())
+	m = drive(t, next.(Model), listen)
+	sv := m.scanView
+	if !sv.done || sv.failed() || sv.ptr || sv.ptrp != nil {
+		t.Errorf("simulated scan: done %v, failed %v, PTR pass planned %v, ran %+v", sv.done, sv.failed(), sv.ptr, sv.ptrp)
+	}
+	if notices := strings.Join(sv.messages, "\n"); !strings.Contains(notices, "PTR Lookups sends no reverse lookups in simulation mode") {
+		t.Errorf("simulated scan: want the note about PTR Lookups:\n%s", notices)
+	}
+}
+
+// TestPTRPassStates covers #476 on the scan screen: the main pass's end
+// leads to the PTR pass, and ctrl+c while the addresses are looked up ends
+// the scan with the names they gave untested, which degrades the verdict.
+func TestPTRPassStates(t *testing.T) {
+	sv := newScanViewModel(120, 40, false)
+	sv.ptr = true
+	m := Model{state: stateScan, scanView: sv, foundBy: map[string]int{},
+		vals: formValues{Options: scan.Options{Config: scan.Config{Domain: "example.com"}}, ptr: true}}
+	next, lookups := m.updateScan(eventMsg{scan.Event{Kind: scan.EventDone, Processed: 5, Total: 5, Found: 1, Stats: scan.Stats{Found: 1, NXDomain: 4}}})
+	m = next.(Model)
+	if m.scanView.done || m.scanView.stage != stagePTR || lookups == nil || !strings.Contains(m.scanView.View(), "PTR pass") {
+		t.Fatalf("after the main pass: done %v, stage %d, lookups started %v; want the PTR pass announced\n%s",
+			m.scanView.done, m.scanView.stage, lookups != nil, m.scanView.View())
+	}
+
+	m.scanView.aborted = true
+	next, _ = m.updateScan(ptrReadyMsg{addresses: 2, lookups: ptrpass.Lookups{Asked: 1, Queries: 1, Names: []string{"a.example.com"}}, candidates: []string{"a"}})
+	m = next.(Model)
+	if p := m.scanView.ptrp; !m.scanView.done || m.events != nil || p == nil || p.done || p.addresses != 1 || p.candidates != 1 {
+		t.Fatalf("abort during the lookups: done %v, PTR pass %+v; want the scan ended and the pass not run", m.scanView.done, p)
+	}
+	if view := m.scanView.View(); !strings.Contains(view, "Aborted - processed 5/5") {
+		t.Errorf("abort during the lookups: finished screen:\n%s", view)
+	}
+	var tg output.TargetSummary
+	tg.Verdict = scan.VerdictComplete
+	m.scanView.ptrp.summarize(&tg, false, "")
+	if tg.Verdict != scan.VerdictDegraded || tg.Reason != "PTR pass: it did not run to completion" || tg.PTRAddresses != 1 || tg.PTRNames != 1 {
+		t.Errorf("unfinished pass: verdict %q, reason %q, ptr_addresses %d, ptr_names %d", tg.Verdict, tg.Reason, tg.PTRAddresses, tg.PTRNames)
 	}
 }

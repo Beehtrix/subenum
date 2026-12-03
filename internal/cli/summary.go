@@ -54,35 +54,12 @@ func targetSummary(domain string, status report.Status, res targetResult) output
 	return t
 }
 
-// ptrReason starts a target's verdict reason when the verdict is the -ptr
-// pass's (#436).
-const ptrReason = "PTR pass: "
-
-// ptrSummary adds a target's -ptr pass to t: its counts and queries, and its
-// verdict when that is worse than the target's. A pass that ran out of
-// -max-duration makes the target at least degraded.
+// ptrSummary adds a target's -ptr pass to t with the code the TUI shares
+// (report.PTR, #476).
 func ptrSummary(t *output.TargetSummary, p *ptrResult, interrupted bool) {
-	t.PTRAddresses, t.PTRQueries, t.PTRNames = p.addresses, p.queries, p.candidates
-	t.QueriesSent += p.queries
-	switch {
-	case p.pass.done:
-		final := p.pass.final
-		t.QueriesSent += final.Stats.QueriesSent
-		// Its results count toward the target's takeover and internal
-		// totals like the main pass's (#458).
-		t.Takeover += final.Stats.Takeover
-		t.Internal += final.Stats.Internal
-		if verdict, reason := final.Stats.Verdict(interrupted); scan.VerdictRank(verdict) > scan.VerdictRank(t.Verdict) {
-			t.Verdict, t.Reason = verdict, ptrReason+scan.Render(reason, scan.FlagName)
-		}
-	case p.candidates > 0 && scan.VerdictRank(t.Verdict) < scan.VerdictRank(scan.VerdictDegraded):
-		failure := p.pass.err
-		if failure == "" {
-			failure = "it did not run to completion"
-		}
-		t.Verdict, t.Reason = scan.VerdictDegraded, ptrReason+failure
+	pass := report.PTRPass{Addresses: p.addresses, Queries: p.queries, Candidates: p.candidates, Expired: p.expired, Failure: p.pass.err}
+	if p.pass.done {
+		pass.Final = &p.pass.final
 	}
-	if p.expired && scan.VerdictRank(t.Verdict) < scan.VerdictRank(scan.VerdictDegraded) {
-		t.Verdict, t.Reason = scan.VerdictDegraded, ptrReason+"-max-duration ran out before every address was looked up"
-	}
+	report.PTR(t, pass, interrupted, scan.FlagName)
 }

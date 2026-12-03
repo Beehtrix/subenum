@@ -12,6 +12,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passive"
+	"github.com/TMHSDigital/subenum/internal/ptrpass"
 	"github.com/TMHSDigital/subenum/internal/report"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
@@ -42,6 +43,46 @@ func fetchSources(ctx context.Context, domain string, sources []string, o Option
 		res[i].Lookup = l
 	}
 	return res
+}
+
+// scanStage is the pass of a scan that is running or being prepared.
+type scanStage int
+
+const (
+	stageMain    scanStage = iota
+	stagePermute           // the permutation pass, from the main pass's end (#274)
+	stagePTR               // the PTR pass: its lookups, then the scan of the names they gave (#476)
+)
+
+// ptrPass is the PTR pass of a scan with PTR Lookups on, as -ptr's on the
+// command line (#436, #476).
+type ptrPass struct {
+	addresses  int        // addresses looked up
+	queries    int64      // PTR queries sent, retries included
+	candidates int        // names the answers gave that were to be tested
+	expired    bool       // Max Duration ran out before every address was looked up
+	done       bool       // the scan of the candidates ran and reported its counts
+	final      scan.Event // its last event, when done
+}
+
+// summarize adds the pass to the target's summary with the command line's
+// code (#476). errText is the scan's first error, if any.
+func (p *ptrPass) summarize(t *output.TargetSummary, interrupted bool, errText string) {
+	if p == nil {
+		return
+	}
+	pass := report.PTRPass{Addresses: p.addresses, Queries: p.queries, Candidates: p.candidates, Expired: p.expired, Failure: errText}
+	if p.done {
+		pass.Final = &p.final
+	}
+	report.PTR(t, pass, interrupted, settingLabel)
+}
+
+// ptrReadyMsg carries what the PTR pass's lookups gave.
+type ptrReadyMsg struct {
+	addresses  int             // public addresses the scan found
+	lookups    ptrpass.Lookups // how looking them up went
+	candidates []string        // the names to test: new, in scope, under the domain
 }
 
 // permutationPass is the second pass of a scan with Permute on.

@@ -143,7 +143,8 @@ func TestSavedConfigFile(t *testing.T) {
   "nsec_walk": true,
   "stats": "run.json",
   "follow_records": true,
-  "srv": true
+  "srv": true,
+  "ptr": true
 }`},
 		"normalized, hidden and blank rows": {sparse, `{
   "domain": "example.com",

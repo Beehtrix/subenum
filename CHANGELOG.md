@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Library: `Config.ServiceNames` and `Config.PTR` are the command line's `-srv` and `-ptr`, run by the same code: the built-in service names join the candidates (`Sources` `srv`), and after the scan the PTR records of the public addresses found are looked up and the names under the domain they give are tested (`Sources` `ptr`). `Stats.PTRAddresses` and `Stats.PTRCandidates` count the pass, and `NoticePTR` events say what a cap left out (#476).
 - `subenum mcp`: `scan` and `lab_scan` take `ptr`, the command line's `-ptr`; the report's new `ptr` gives the addresses looked up and the names tested (#476).
 - TUI: a **Service Names** toggle, `-srv`; it needs `SRV` in **Record Types** (#476).
+- TUI: a **PTR Lookups** toggle, `-ptr`: after the scan and any permutation pass, the PTR records of the public addresses found are looked up and the names under the domain they give are tested, with the command line's code, bounds and report fields (`ptr_addresses`, `ptr_queries`, `ptr_names`, `ptr_found`, results with `sources` `ptr`). `-tui -ptr` now turns it on instead of warning that the flag is ignored (#476).
 - TUI: a **Follow Records** toggle, `-follow-records`; `-tui -follow-records` now fills it in instead of warning that the flag is ignored (#476).
 
 ### Changed

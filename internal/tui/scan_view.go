@@ -92,12 +92,17 @@ type scanViewModel struct {
 	// prompt clears this path so confirmation cannot apply to another save.
 	overwritePath string
 
-	// The permutation pass (#274). permute says one follows the main pass;
-	// main is the main pass's last event once it has finished, and perm the
-	// pass itself once there are seeds for it.
+	// The passes after the main one (#274, #476). permute and ptr say which
+	// follow it, and stage which pass is running or being prepared; main is
+	// the main pass's last event once it has finished and another follows;
+	// perm is the permutation pass once there are seeds for it, and ptrp
+	// the PTR pass once its lookups are back.
 	permute bool
+	ptr     bool
+	stage   scanStage
 	main    *scan.Event
 	perm    *permutationPass
+	ptrp    *ptrPass
 
 	eta     *output.ETA // time-left estimator, as on the CLI progress line (#191)
 	etaText string      // "" until the estimate has warmed up
@@ -357,12 +362,17 @@ func (m *scanViewModel) applyEvent(ev scan.Event) {
 		if ev.Result.Internal != "" {
 			line += wildcardStyle.Render("  internal: " + ev.Result.Internal)
 		}
-		if m.perm != nil {
-			m.perm.found++
+		switch m.stage {
+		case stagePermute:
+			if m.perm != nil {
+				m.perm.found++
+			}
 			line += dimStyle.Render("  permutation")
+		case stagePTR:
+			line += dimStyle.Render("  ptr")
 		}
 		// Model.record fills in what proposed the result.
-		res := output.Result{Result: ev.Result, Permutation: m.perm != nil}
+		res := output.Result{Result: ev.Result, Permutation: m.stage == stagePermute}
 		m.results = append(m.results, resultLine{name: strings.ToLower(ev.Result.Subdomain), takeover: ev.Result.Takeover != "", line: line, res: res})
 		if len(m.results) > maxResultLines {
 			// Evict in chunks so the copy cost is amortized across results.
@@ -379,9 +389,7 @@ func (m *scanViewModel) applyEvent(ev scan.Event) {
 		m.processed = ev.Processed
 		m.total = ev.Total
 		m.found = ev.Found
-		if m.main != nil {
-			m.found += m.main.Found // the bar is the pass's, the count the scan's
-		}
+		m.found += m.foundBefore() // the bar is the pass's, the count the scan's
 		m.etaText = ""
 		if m.eta == nil {
 			m.eta = &output.ETA{}
@@ -409,20 +417,29 @@ func (m *scanViewModel) applyEvent(ev scan.Event) {
 
 	case scan.EventDone:
 		m.scanFailed = m.scanFailed || ev.Failed
+		// Another pass may follow one that ran to its end: not after the
+		// user, the reliability guard or the time budget stopped the scan,
+		// as on the command line.
+		ended := !m.aborted && !ev.Failed && !ev.Stopped && !ev.Stats.Expired
 		switch {
-		case m.main != nil:
+		case m.stage == stagePTR:
+			// The PTR pass's scan ended, and the scan with it.
+			m.done = true
+			if p := m.ptrp; p != nil && !ev.Stopped {
+				p.done, p.final = true, ev
+			}
+			m.sumPasses()
+		case m.stage == stagePermute:
 			// The permutation pass ended. The counters are both passes'; one
 			// that stopped before its candidates leaves the main pass's.
-			m.done = true
-			m.processed, m.total, m.found = m.main.Processed, m.main.Total, m.main.Found
 			if p := m.perm; p != nil && !ev.Stopped {
 				p.done, p.final = true, ev
-				m.processed += ev.Processed
-				m.total += ev.Total
-				m.found += ev.Found
-				// The finished screen's counters line shows the sum; the
-				// verdict is not taken from it: each pass has its own.
-				m.stats = m.main.Stats.AddCounts(ev.Stats)
+			}
+			m.sumPasses()
+			if m.ptr && ended {
+				m.stage = stagePTR
+			} else {
+				m.done = true
 			}
 		case ev.Stopped:
 			m.done, m.stopped = true, true
@@ -432,16 +449,50 @@ func (m *scanViewModel) applyEvent(ev scan.Event) {
 			m.found = ev.Found
 			m.stats = ev.Stats
 			// With Permute on, a finished main pass is followed by the
-			// permutation pass, unless the user, the reliability guard or
-			// the time budget stopped the scan, as on the command line.
-			if m.permute && !m.aborted && !ev.Failed && !ev.Stats.Expired {
-				m.main = &ev
-			} else {
+			// permutation pass, and with PTR Lookups on by the PTR pass,
+			// after the permutation pass if there is one.
+			switch {
+			case m.permute && ended:
+				m.main, m.stage = &ev, stagePermute
+			case m.ptr && ended:
+				m.main, m.stage = &ev, stagePTR
+			default:
 				m.done = true
 			}
 		}
 		m.layout() // the finished counters may take more than one line
 		m.refresh()
+	}
+}
+
+// foundBefore counts the names the passes before the running one found.
+func (m *scanViewModel) foundBefore() int64 {
+	if m.main == nil {
+		return 0
+	}
+	n := m.main.Found
+	if p := m.perm; m.stage == stagePTR && p != nil && p.done {
+		n += p.final.Found
+	}
+	return n
+}
+
+// sumPasses sets the counters to the sums of the main pass and the passes
+// after it that reported theirs. The finished screen's counters line shows
+// them; the verdict is not taken from the sum: each pass has its own.
+func (m *scanViewModel) sumPasses() {
+	m.processed, m.total, m.found, m.stats = m.main.Processed, m.main.Total, m.main.Found, m.main.Stats
+	add := func(ev scan.Event) {
+		m.processed += ev.Processed
+		m.total += ev.Total
+		m.found += ev.Found
+		m.stats = m.stats.AddCounts(ev.Stats)
+	}
+	if p := m.perm; p != nil && p.done {
+		add(p.final)
+	}
+	if p := m.ptrp; p != nil && p.done {
+		add(p.final)
 	}
 }
 
@@ -457,6 +508,9 @@ func (m scanViewModel) View() string {
 	stage := ""
 	if m.main != nil && !m.done {
 		stage = " - permutation pass"
+		if m.stage == stagePTR {
+			stage = " - PTR pass"
+		}
 	}
 	b.WriteString(headerStyle.Render(fmt.Sprintf("Scanning [%s mode]%s", mode, stage)) + "\n\n")
 
@@ -513,10 +567,11 @@ func (m scanViewModel) verdictLine() string {
 	}
 	stats := m.stats
 	if m.main != nil {
-		stats = m.main.Stats // m.stats may count the permutation pass too
+		stats = m.main.Stats // m.stats may count the passes after it too
 	}
 	t := report.Target("", status, "", true, scan.Event{Stats: stats}, settingLabel)
 	m.perm.summarize(&t, m.aborted, m.errText)
+	m.ptrp.summarize(&t, m.aborted, m.errText)
 	style := resultStyle
 	switch scan.VerdictRank(t.Verdict) {
 	case 1:

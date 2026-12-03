@@ -19,6 +19,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passive"
+	"github.com/TMHSDigital/subenum/internal/ptrpass"
 	"github.com/TMHSDigital/subenum/internal/report"
 	"github.com/TMHSDigital/subenum/internal/scan"
 	"github.com/TMHSDigital/subenum/internal/wordlist"
@@ -63,6 +64,11 @@ type Model struct {
 	pool     *dns.Pool       // the resolver pool, for the permutation pass too
 	deadline time.Time       // Max Duration's end, shared by both passes
 	zone     *zoneAnswer     // the Zone Transfer and NSEC Walk answer; nil when neither ran (#418)
+
+	// What the PTR pass starts from (#476): the records and names of every
+	// result of the passes before it. Kept only when the pass will run.
+	ptrRecords [][]dns.Record
+	ptrFound   []string
 }
 
 // Options configure the TUI.
@@ -340,6 +346,13 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 	m.state = stateScan
 	m.scanView = newScanViewModel(m.width, m.height, vals.Simulate)
 	m.scanView.permute = vals.permute
+	// As on the command line, the PTR pass sends nothing in simulation mode
+	// and does not run for a domain Exclude rules out (#436).
+	m.scanView.ptr = vals.ptr && !vals.Simulate && !scan.TargetOutOfScope(vals.Exclude, vals.Domain)
+	m.ptrRecords, m.ptrFound = nil, nil
+	if vals.ptr && vals.Simulate {
+		m.scanView.addMessage(dimStyle.Render("Note: PTR Lookups sends no reverse lookups in simulation mode"))
+	}
 	// Same facts the CLI prints: the seed that reproduces a simulation, and
 	// how many wordlist entries were dropped (#80).
 	if vals.Simulate {
@@ -501,6 +514,9 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case permutationReadyMsg:
 		return m.beginPermutation(msg)
+
+	case ptrReadyMsg:
+		return m.beginPTR(msg)
 	}
 
 	var svCmd tea.Cmd
@@ -514,6 +530,11 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case ev.Kind == scan.EventDone && !m.scanView.done:
+		// A pass finished and the PTR pass follows (#476): its lookups run
+		// off the event loop, and beginPTR runs when they are back.
+		if m.scanView.stage == stagePTR {
+			return m, tea.Batch(svCmd, m.startPTR())
+		}
 		// The main pass finished and a permutation pass follows (#274): its
 		// candidates are built off the event loop, and beginPermutation runs
 		// when they arrive.
@@ -548,14 +569,20 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 // permutation pass (#274).
 func (m *Model) record(r scan.Result) {
 	res := output.Result{Result: r}
-	switch permuting := m.scanView.main != nil; {
-	case permuting:
+	switch stage := m.scanView.stage; {
+	case stage == stagePTR:
+		res.Sources = candidates.FromPTR
+	case stage == stagePermute:
 		res.Permutation, res.Sources = true, candidates.FromPermute
 	case m.vals.attributed():
 		res.Sources = m.cands.SourcesOf(r.Subdomain)
 		if m.vals.permute {
 			m.names = append(m.names, r.Subdomain)
 		}
+	}
+	if m.scanView.ptr && m.scanView.stage != stagePTR {
+		m.ptrRecords = append(m.ptrRecords, r.Records)
+		m.ptrFound = append(m.ptrFound, r.Subdomain)
 	}
 	for _, src := range res.Sources {
 		m.foundBy[src]++
@@ -582,9 +609,7 @@ func (m Model) beginPermutation(msg permutationReadyMsg) (tea.Model, tea.Cmd) {
 		sv.perm = &permutationPass{seeds: msg.seeds, candidates: len(msg.candidates)}
 	}
 	if len(msg.candidates) == 0 || sv.aborted {
-		sv.done = true
-		m.finishOutput(*sv.main)
-		return m, nil
+		return m.afterPermutation()
 	}
 	if msg.capped {
 		sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: %d seed names give more than %d candidates; the pass stops building them there, taking the seeds in sorted order", msg.seeds, candidates.MaxPermutations)))
@@ -600,9 +625,8 @@ func (m Model) beginPermutation(msg permutationReadyMsg) (tea.Model, tea.Cmd) {
 		n := int64(len(msg.candidates))
 		sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: %s of %d was spent by the scan; %d candidates not tested", settingLabel(scan.SettingMaxQueries), m.vals.MaxQueries, n)))
 		sv.perm.done, sv.perm.final = true, scan.Event{Kind: scan.EventDone, Total: n, Stats: scan.Stats{Skipped: n}}
-		sv.done = true
-		m.finishOutput(*sv.main)
-		return m, nil
+		sv.sumPasses()
+		return m.afterPermutation()
 	}
 	sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: %d candidates from %d seed names", len(msg.candidates), msg.seeds)))
 	sv.processed, sv.total, sv.eta, sv.etaText = 0, int64(len(msg.candidates)), nil, ""
@@ -621,6 +645,136 @@ func (m Model) beginPermutation(msg permutationReadyMsg) (tea.Model, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	if m.cancel != nil {
 		m.cancel() // the main pass's context; it has ended
+	}
+	m.cancel = cancel
+	events := make(chan scan.Event, 128)
+	m.events = events
+	go scan.Run(ctx, opts.Config, events)
+	return m, listenForEvents(events)
+}
+
+// afterPermutation ends a scan whose permutation pass had nothing to test,
+// or goes on to the PTR pass when one follows (#476).
+func (m Model) afterPermutation() (tea.Model, tea.Cmd) {
+	sv := &m.scanView
+	if sv.ptr && !sv.aborted {
+		sv.stage = stagePTR
+		return m, m.startPTR()
+	}
+	sv.done = true
+	m.finishOutput(*sv.main)
+	return m, nil
+}
+
+// startPTR begins the PTR pass (#476): the PTR records of the public
+// addresses the passes so far found are looked up off the event loop, with
+// the command line's code and bounds, and beginPTR runs when they are back.
+// ctrl+c cancels the lookups.
+func (m *Model) startPTR() tea.Cmd {
+	ctx, cancel := context.WithCancel(context.Background())
+	if m.cancel != nil {
+		m.cancel() // the pass before it; it has ended
+	}
+	m.cancel = cancel
+	sv := &m.scanView
+	// The wildcard fingerprints' addresses belong to no name found (#436).
+	fingerprints := [][]dns.Record{sv.main.Stats.Fingerprint}
+	if p := sv.perm; p != nil && p.done {
+		fingerprints = append(fingerprints, p.final.Stats.Fingerprint)
+	}
+	vals, records, found := m.vals, m.ptrRecords, m.ptrFound
+	entries, extra, pool, deadline := m.entries, m.extra, m.pool, m.deadline
+	return func() tea.Msg {
+		addrs := ptrpass.Addresses(records, fingerprints...)
+		msg := ptrReadyMsg{addresses: len(addrs)}
+		if len(addrs) == 0 {
+			return msg
+		}
+		msg.lookups = ptrpass.Lookup(ctx, addrs, ptrpass.Options{
+			Resolver:    vals.DNSServer,
+			Timeout:     vals.Timeout,
+			Rate:        vals.Rate,
+			Concurrency: vals.Concurrency,
+			MaxQueries:  vals.MaxQueries,
+			Deadline:    deadline,
+			Exclude:     vals.Exclude,
+			Pool:        pool,
+		})
+		msg.candidates = ptrpass.Candidates(vals.Domain, msg.lookups.Names, entries, extra, found, vals.Exclude)
+		return msg
+	}
+}
+
+// beginPTR starts the scan of the names the PTR records gave: a flat pass
+// with the same settings, so a stale PTR record is not reported, within
+// what the passes before it left of Max Names (#478). With nothing to
+// scan, or after ctrl+c, the scan ends here.
+func (m Model) beginPTR(msg ptrReadyMsg) (tea.Model, tea.Cmd) {
+	sv := &m.scanView
+	if sv.main == nil || sv.done || sv.stage != stagePTR {
+		return m, nil
+	}
+	end := func() (tea.Model, tea.Cmd) {
+		sv.done = true
+		m.finishOutput(*sv.main)
+		return m, nil
+	}
+	note := func(format string, a ...any) {
+		sv.addMessage(dimStyle.Render("PTR pass: " + fmt.Sprintf(format, a...)))
+	}
+	if msg.addresses == 0 {
+		if !sv.aborted {
+			note("no public addresses to look up")
+		}
+		return end()
+	}
+	lk := msg.lookups
+	sv.ptrp = &ptrPass{addresses: lk.Asked, queries: lk.Queries, candidates: len(msg.candidates), expired: lk.Expired}
+	if lk.Excluded > 0 {
+		note("skipped %d addresses whose reverse names %s rules out", lk.Excluded, settingLabel(scan.SettingExclude))
+	}
+	if lk.Capped > 0 {
+		note("%s of %d left %d addresses unasked", settingLabel(scan.SettingMaxQueries), m.vals.MaxQueries, lk.Capped)
+	}
+	if lk.Expired {
+		note("%s ran out after %d of %d addresses", settingLabel(scan.SettingMaxDuration), lk.Asked, msg.addresses)
+	}
+	if sv.aborted {
+		return end()
+	}
+	note("%d addresses gave %d names, %d of them new under %s", lk.Asked, len(lk.Names), len(msg.candidates), m.vals.Domain)
+	if len(msg.candidates) == 0 {
+		return end()
+	}
+	spent, wildcard := sv.main.Processed, sv.main.WildcardCheck
+	if p := sv.perm; p != nil && p.done {
+		spent += p.final.Processed
+		if p.final.WildcardCheck != nil {
+			wildcard = p.final.WildcardCheck
+		}
+	}
+	left := m.vals.MaxQueries - int(spent)
+	if m.vals.MaxQueries > 0 && left <= 0 {
+		n := int64(len(msg.candidates))
+		note("%s of %d was spent by the scan; %d names the PTR records gave were not tested", settingLabel(scan.SettingMaxQueries), m.vals.MaxQueries, n)
+		sv.ptrp.done, sv.ptrp.final = true, scan.Event{Kind: scan.EventDone, Total: n, Stats: scan.Stats{Skipped: n}}
+		sv.sumPasses()
+		return end()
+	}
+	sv.processed, sv.total, sv.eta, sv.etaText = 0, int64(len(msg.candidates)), nil, ""
+
+	opts := m.vals.options(msg.candidates, m.seed)
+	opts.Recursive, opts.Depth = false, 1
+	opts.Pool, opts.Deadline = m.pool, m.deadline
+	if m.vals.MaxQueries > 0 {
+		opts.MaxQueries = left
+	}
+	// The passes before it already checked the domain for a wildcard (#464).
+	opts.WildcardCheck = wildcard
+
+	ctx, cancel := context.WithCancel(context.Background())
+	if m.cancel != nil {
+		m.cancel() // the lookups' context; they have ended
 	}
 	m.cancel = cancel
 	events := make(chan scan.Event, 128)
@@ -784,6 +938,8 @@ func (m *Model) summary(final scan.Event) output.Summary {
 		report.Zone(&t, z.Result, m.foundBy) // the same zone fields as the CLI's
 	}
 	m.scanView.perm.summarize(&t, m.scanView.aborted, m.scanView.errText)
+	m.scanView.ptrp.summarize(&t, m.scanView.aborted, m.scanView.errText)
+	t.PTRFound = m.foundBy[candidates.PTR]
 	// As the CLI's, with the resolver pool's accounting (#367).
 	return report.Build(report.Run{
 		Version:   m.opts.Version,

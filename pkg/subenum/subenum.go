@@ -575,14 +575,13 @@ func run(ctx context.Context, cfg Config, tweak func(*scan.Options)) (<-chan Eve
 		inScope := !scan.TargetOutOfScope(cfg.Exclude, internal.Domain)
 		sources := len(cfg.Sources) > 0 && !cfg.Simulate
 		if (sources || cfg.ServiceNames) && inScope {
-			cands = candidates.New(internal.Domain, internal.Entries, nil)
+			// Joined by the command line's code: each source's names in
+			// the order of Sources, then the service names (#419, #472).
+			plan := candidates.Plan{ServiceNames: cfg.ServiceNames}
 			if sources {
-				addSourceNames(ctx, out, cands, cfg.Sources, internal.Domain, scan.Excluder(cfg.Exclude))
+				plan.Sources = sourceNames(ctx, out, cfg.Sources, internal.Domain, scan.Excluder(cfg.Exclude))
 			}
-			if cfg.ServiceNames {
-				// After every source's names, as on the command line (#419).
-				cands.AddUnseeded(candidates.SRV, candidates.ServiceNames())
-			}
+			cands, _ = candidates.Assemble(internal.Domain, internal.Entries, nil, plan)
 			// The names stay apart from Words: no copy of the list (#365).
 			internal.Entries, internal.Extra = cands.Lists()
 		}

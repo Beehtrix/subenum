@@ -393,16 +393,13 @@ type mcpZone struct {
 // of them, so the call stays within its budget.
 func mcpAskZone(ctx context.Context, domain string, scanCfg *subenum.Config, ask mcpZoneAsk) mcpZone {
 	skip := scan.Excluder(scanCfg.Exclude)
-	o := axfr.Options{Resolver: ask.resolver, Port: ask.port, Server: ask.server, Timeout: ask.timeout, Skip: skip, NoTransfer: !ask.transfer}
 	var deadline time.Time
 	if scanCfg.MaxDuration > 0 {
 		deadline = time.Now().Add(scanCfg.MaxDuration)
 	}
-	if ask.walk {
-		o.Walk = &dns.WalkOptions{Timeout: ask.timeout, MaxQueries: scanCfg.MaxQueries, Limiter: dns.NewRateLimiter(ask.rate),
-			Deadline: deadline, Skip: skip, Attempts: 2}
-	}
-	r := axfr.Try(ctx, domain, o)
+	req := axfr.Ask{Transfer: ask.transfer, Walk: ask.walk, Resolver: ask.resolver, Port: ask.port, Server: ask.server, Timeout: ask.timeout,
+		MaxQueries: scanCfg.MaxQueries, Rate: ask.rate, Attempts: 2, Deadline: deadline, Skip: skip}
+	r := axfr.Try(ctx, domain, req.Options())
 	var z mcpZone
 	if ask.transfer {
 		allowed := r.Allowed

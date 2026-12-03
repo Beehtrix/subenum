@@ -176,3 +176,47 @@ func TestAddDoesNotCopyEntries(t *testing.T) {
 		t.Errorf("a second source added %d names, want 1 (new was added before)", again)
 	}
 }
+
+// TestAssemble covers #472: every front end joins a target's candidates
+// through Assemble, so the order is fixed (entries, each source in turn, the
+// zone transfer, the NSEC walk, the service names), each part's count is
+// the names it added, and the service names seed no permutation.
+func TestAssemble(t *testing.T) {
+	entries := []string{"www", "mail", "_sip._tcp"}
+	seeds := map[string]struct{}{"seed.example.com": {}}
+	set, added := Assemble("example.com", entries, seeds, Plan{
+		Sources:      []Proposal{{Source: "ct", Names: []string{"api", "www"}}, {Source: "wayback", Names: []string{"old", "api"}}},
+		Transfer:     []string{"db", "old"},
+		Walked:       []string{"vpn", "db"},
+		ServiceNames: true,
+	})
+	gotEntries, extra := set.Lists()
+	if !slices.Equal(gotEntries, entries) {
+		t.Errorf("entries = %v, want them untouched", gotEntries)
+	}
+	srv := slices.DeleteFunc(ServiceNames(), func(n string) bool { return n == "_sip._tcp" })
+	if want := append([]string{"api", "old", "db", "vpn"}, srv...); !slices.Equal(extra, want) {
+		t.Errorf("extra = %v..., want api, old, db, vpn and then the service names", extra[:min(len(extra), 6)])
+	}
+	if !slices.Equal(added.Sources, []int{1, 1}) || added.Transfer != 1 || added.Walked != 1 || added.ServiceNames != len(srv) {
+		t.Errorf("added = %+v, want 1 and 1 from the sources, 1 transferred, 1 walked and %d service names", added, len(srv))
+	}
+	if got := set.SourcesOf("old.example.com"); !slices.Equal(got, []string{"wayback", AXFR}) {
+		t.Errorf("sources of old = %v, want [wayback axfr]", got)
+	}
+	if got := set.SourcesOf("_sip._tcp.example.com"); !slices.Equal(got, []string{Wordlist, SRV}) {
+		t.Errorf("sources of _sip._tcp = %v, want [wordlist srv]", got)
+	}
+	if _, ok := set.Seeds()["_ldap._tcp.example.com"]; ok {
+		t.Error("a service name seeds the permutation pass")
+	}
+	if _, ok := set.Seeds()["vpn.example.com"]; !ok || len(seeds) != 1 {
+		t.Errorf("walked names must seed the permutation pass without writing to the caller's map (now %d names)", len(seeds))
+	}
+
+	// With nothing proposed, the set is the wordlist's alone.
+	plain, added := Assemble("example.com", entries, nil, Plan{})
+	if _, extra := plain.Lists(); len(extra) != 0 || added.ServiceNames != 0 || len(added.Sources) != 0 {
+		t.Errorf("empty plan: extra %v, added %+v", extra, added)
+	}
+}

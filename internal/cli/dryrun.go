@@ -119,19 +119,12 @@ func (s *session) dryRun() int {
 				count(e)
 			}
 		}
-		if f.srv {
-			// The service names a scan adds after the entries (#419).
-			listed := map[string]bool{}
-			for _, e := range entries {
-				if strings.HasPrefix(e, "_") {
-					listed[e] = true
-				}
-			}
-			for _, name := range srvNames() {
-				if !listed[name] {
-					count(name)
-				}
-			}
+		// What a scan adds after the entries without asking anyone: the
+		// service names (#419), joined by the scan's own code (#472).
+		cands, _ := candidates.Assemble(target, entries, nil, candidates.Plan{ServiceNames: f.srv})
+		_, extra := cands.Lists()
+		for _, e := range extra {
+			count(e)
 		}
 		names := int64(p.Candidates)
 		if f.maxQueries > 0 {

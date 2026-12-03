@@ -234,26 +234,32 @@ func loadWordlistCmd(vals formValues, o Options) tea.Cmd {
 			msg.lookups = fetchSources(ctx, vals.Domain, vals.sources, o)
 		}
 		wg.Wait()
-		// The same candidate set as the command line's (#347).
-		msg.cands = candidates.New(vals.Domain, entries, nil)
-		for i := range msg.lookups {
-			msg.lookups[i].added = msg.cands.Add(msg.lookups[i].Source, msg.lookups[i].Names)
+		// The same candidate set as the command line's, joined by the same
+		// code in the same order (#347, #472). Transferred and walked names
+		// are candidates like a source's: each is still looked up (#85,
+		// #437); the service names come after every other name (#419).
+		plan := candidates.Plan{ServiceNames: srv}
+		for _, l := range msg.lookups {
+			plan.Sources = append(plan.Sources, candidates.Proposal{Source: l.Source, Names: l.Names})
 		}
 		if z := msg.zone; z != nil {
-			// Transferred and walked names are candidates like a source's:
-			// each is still looked up (#85, #437).
 			if vals.axfr {
-				z.addedAXFR = msg.cands.Add(candidates.AXFR, z.Names)
+				plan.Transfer = z.Names
 			}
 			if vals.nsecWalk {
-				z.addedNSEC = msg.cands.Add(candidates.NSEC, z.Walked)
+				plan.Walked = z.Walked
 			}
 		}
+		var added candidates.Added
+		msg.cands, added = candidates.Assemble(vals.Domain, entries, nil, plan)
+		for i := range msg.lookups {
+			msg.lookups[i].added = added.Sources[i]
+		}
+		if z := msg.zone; z != nil {
+			z.addedAXFR, z.addedNSEC = added.Transfer, added.Walked
+		}
 		if srv {
-			// After every other name, as on the command line, and not
-			// permuted: a variant of "_sip._tcp" names nothing (#419).
-			names := candidates.ServiceNames()
-			msg.srvNames, msg.srvAdded = len(names), msg.cands.AddUnseeded(candidates.SRV, names)
+			msg.srvNames, msg.srvAdded = len(candidates.ServiceNames()), added.ServiceNames
 		}
 		msg.entries, msg.extra = msg.cands.Lists()
 		return msg

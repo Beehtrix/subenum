@@ -103,11 +103,9 @@ func probeZone(ctx context.Context, domain string, opts ZoneOptions, skip func(s
 	if timeout == 0 {
 		timeout = DefaultTimeout
 	}
-	o := axfr.Options{Resolver: resolver, Port: zonePort, Timeout: timeout, Skip: skip, NoTransfer: noTransfer}
-	if opts.WalkNSEC {
-		o.Walk = &dns.WalkOptions{Timeout: timeout, MaxQueries: opts.MaxQueries, Limiter: dns.NewRateLimiter(opts.Rate), Skip: skip}
-	}
-	r := axfr.Try(ctx, domain, o)
+	ask := axfr.Ask{Transfer: !noTransfer, Walk: opts.WalkNSEC, Resolver: resolver, Port: zonePort, Timeout: timeout,
+		MaxQueries: opts.MaxQueries, Rate: opts.Rate, Skip: skip}
+	r := axfr.Try(ctx, domain, ask.Options())
 	info := ZoneInfo{Names: r.Names, TransferAllowed: r.Allowed, Denial: string(r.Denial), Walked: r.Walked, WalkStop: r.WalkStop}
 	if err := ctx.Err(); err != nil {
 		return info, err

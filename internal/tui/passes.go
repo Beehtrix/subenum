@@ -10,7 +10,6 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/axfr"
 	"github.com/TMHSDigital/subenum/internal/candidates"
-	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passive"
 	"github.com/TMHSDigital/subenum/internal/report"
@@ -123,37 +122,26 @@ func askZone(ctx context.Context, vals formValues, o Options, deadline time.Time
 		z.notes = append(z.notes, fmt.Sprintf(format, a...))
 		mu.Unlock()
 	}
-	skip := scan.Excluder(vals.Exclude)
-	opts := axfr.Options{
-		Resolver:   vals.DNSServer,
-		Port:       o.TransferPort,
-		Timeout:    vals.Timeout,
+	ask := axfr.Ask{
+		Transfer: vals.axfr,
+		Walk:     vals.nsecWalk,
+		Resolver: vals.DNSServer,
+		Port:     o.TransferPort,
+		Timeout:  vals.Timeout,
+		// The walk's bounds, as on the command line (#472).
+		MaxQueries: vals.MaxQueries,
+		Rate:       vals.Rate,
+		Attempts:   vals.Attempts,
+		Deadline:   deadline,
+		Skip:       scan.Excluder(vals.Exclude),
 		Info:       info,
-		Skip:       skip,
-		NoTransfer: !vals.axfr,
 	}
-	if vals.nsecWalk {
-		opts.Walk = &dns.WalkOptions{
-			Timeout:    vals.Timeout,
-			MaxQueries: vals.MaxQueries,
-			Limiter:    dns.NewRateLimiter(vals.Rate),
-			Deadline:   deadline,
-			Skip:       skip,
-		}
-	}
-	r := axfr.Try(ctx, vals.Domain, opts)
+	r := axfr.Try(ctx, vals.Domain, ask.Options())
 	mu.Lock()
 	defer mu.Unlock()
 	z.Result = r
 	if r.Err != "" {
-		without := "a zone transfer"
-		switch {
-		case !vals.axfr:
-			without = "an NSEC walk"
-		case vals.nsecWalk:
-			without = "a zone transfer or an NSEC walk"
-		}
-		z.notes = append(z.notes, fmt.Sprintf("Warning: %s; scanning %s without %s", r.Err, vals.Domain, without))
+		z.notes = append(z.notes, fmt.Sprintf("Warning: %s; scanning %s without %s", r.Err, vals.Domain, ask.Without()))
 	}
 	return z
 }

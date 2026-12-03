@@ -72,48 +72,39 @@ func zoneTransfer(ctx context.Context, f cliFlags, port, target string, saved *r
 	if saved != nil && saved.Done {
 		return targetAXFR{} // finished before the interrupt: not scanned again (#315)
 	}
-	opts := axfr.Options{
+	ask := axfr.Ask{
+		Transfer: f.axfr, // -nsec-walk alone asks for no transfer
+		Walk:     f.nsecWalk,
 		Resolver: f.dnsServer,
 		Port:     port,
 		Timeout:  time.Duration(f.timeoutMs) * time.Millisecond,
-		Info:     info,
-		Skip:     skip,
-		// -nsec-walk alone asks for no transfer.
-		NoTransfer: !f.axfr,
-	}
-	if f.nsecWalk {
 		// The walk's queries are paced by -rate and count against
-		// -max-queries; it stops when -max-duration runs out.
-		opts.Walk = &dns.WalkOptions{
-			Timeout:    opts.Timeout,
-			MaxQueries: f.maxQueries,
-			Limiter:    dns.NewRateLimiter(f.rate),
-			Deadline:   deadline,
-			Skip:       skip,
-			// A dropped packet need not end the walk (#482).
-			Attempts: max(f.attempts, f.retries, 1),
-		}
+		// -max-queries; it stops when -max-duration runs out, and a dropped
+		// packet need not end it (#482).
+		MaxQueries: f.maxQueries,
+		Rate:       f.rate,
+		Attempts:   max(f.attempts, f.retries, 1),
+		Deadline:   deadline,
+		Skip:       skip,
+		Info:       info,
 	}
 	if f.verbose {
-		opts.Debug = info
+		ask.Debug = info
 	}
 	if f.simZone != "" {
 		// Lab mode: the lab server answers for every name server, so the
 		// transfer never leaves the machine (#434).
-		opts.Server = f.dnsServer
+		ask.Server = f.dnsServer
 	}
-	r := axfr.Try(ctx, target, opts)
+	r := axfr.Try(ctx, target, ask.Options())
 	res := targetAXFR{names: r.Names, allowed: r.Allowed, tried: r.Tried, denial: r.Denial, queries: r.Queries, done: true, err: r.Err,
 		walked: r.Walked, walkStop: r.WalkStop}
 	if r.Err != "" {
-		switch {
-		case !f.axfr:
-			info("Warning: -nsec-walk: %s; scanning %s without an NSEC walk", r.Err, target)
-		case f.nsecWalk:
-			info("Warning: -axfr: %s; scanning %s without a zone transfer or an NSEC walk", r.Err, target)
-		default:
-			info("Warning: -axfr: %s; scanning %s without a zone transfer", r.Err, target)
+		flag := "-axfr"
+		if !f.axfr {
+			flag = "-nsec-walk"
 		}
+		info("Warning: %s: %s; scanning %s without %s", flag, r.Err, target, ask.Without())
 		return res
 	}
 	if f.axfr && len(r.Allowed) == 0 && f.verbose && ctx.Err() == nil {

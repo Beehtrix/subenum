@@ -247,3 +247,48 @@ func Permutations(target string, words, entries, rel []string, more ...[]string)
 // per seed name, so a target with tens of thousands of source names would
 // otherwise build millions of them before -max-queries applies (#400).
 const MaxPermutations = 1_000_000
+
+// Proposal is the names one step before the scan proposed for a target,
+// under the label its results carry.
+type Proposal struct {
+	Source string
+	Names  []string // relative to the target
+}
+
+// Plan is everything proposed for a target before its scan. Every front
+// end hands Assemble one (#472), so the candidates are joined in one
+// order: a resumed run indexes the joined list by position.
+type Plan struct {
+	Sources      []Proposal // the passive sources' names, in the order the sources were named
+	Transfer     []string   // the names a zone transfer gave (-axfr)
+	Walked       []string   // the names an NSEC walk listed (-nsec-walk)
+	ServiceNames bool       // add the built-in service names (-srv)
+}
+
+// Added counts the names each part of a Plan added: the ones that were not
+// candidates already.
+type Added struct {
+	Sources      []int // one per Plan.Sources
+	Transfer     int
+	Walked       int
+	ServiceNames int
+}
+
+// Assemble builds target's candidate set from the wordlist's entries, the
+// -seeds names (nil for none) and a Plan, always in this order: the
+// entries, each source's names, the transfer's, the walk's, then the
+// service names, which do not seed the -permute pass (#419). Neither
+// entries nor seeds is written to.
+func Assemble(target string, entries []string, seeds map[string]struct{}, p Plan) (*Set, Added) {
+	c := New(target, entries, seeds)
+	added := Added{Sources: make([]int, len(p.Sources))}
+	for i, src := range p.Sources {
+		added.Sources[i] = c.Add(src.Source, src.Names)
+	}
+	added.Transfer = c.Add(AXFR, p.Transfer)
+	added.Walked = c.Add(NSEC, p.Walked)
+	if p.ServiceNames {
+		added.ServiceNames = c.AddUnseeded(SRV, ServiceNames())
+	}
+	return c, added
+}

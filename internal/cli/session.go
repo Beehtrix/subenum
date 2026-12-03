@@ -875,8 +875,6 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 	// Passive sources (-ct, -sources) propose names; each is still looked up
 	// like a wordlist entry (#130, #193). One set of the entries serves
 	// every source and the zone transfer (#248).
-	cands := candidates.New(target, entries, s.seeds)
-	s.cur.cands = cands
 	// A target -exclude rules out is refused by the scan's preflight; it gets
 	// no passive lookup and no zone transfer before that either (#372).
 	p.inScope = !scan.TargetOutOfScope(s.in.excludes, target)
@@ -891,34 +889,38 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 	// Only now is the next target's fetched: one lookup at a time.
 	s.fetchAhead(la, i+1)
 	p.sources, p.axfr = lookup.sources, lookup.axfr
-	lookup.sourceLines.replay(out.Info)
+	// Transferred and walked names are candidates like -ct's: each is still
+	// looked up, so only names that resolve are reported (#85, #437). The
+	// service names are looked up like wordlist entries (#419). Assemble
+	// joins them in the order every front end uses, which a resumed scan
+	// rebuilds (#472).
+	plan := candidates.Plan{ServiceNames: s.f.srv && p.inScope}
 	for _, src := range p.sources {
-		added := cands.Add(src.Source, src.Names)
+		plan.Sources = append(plan.Sources, candidates.Proposal{Source: src.Source, Names: src.Names})
+	}
+	if s.f.axfr && p.inScope {
+		plan.Transfer = p.axfr.names
+	}
+	if s.f.nsecWalk && p.inScope {
+		plan.Walked = p.axfr.walked
+	}
+	cands, added := candidates.Assemble(target, entries, s.seeds, plan)
+	s.cur.cands = cands
+	lookup.sourceLines.replay(out.Info)
+	for j, src := range p.sources {
 		if src.Fetched {
-			out.Info("%s", passive.AddedLine(passive.Labels[src.Source], len(src.Names), target, added))
+			out.Info("%s", passive.AddedLine(passive.Labels[src.Source], len(src.Names), target, added.Sources[j]))
 		}
 	}
 	lookup.axfrLines.replay(out.Info)
-	if s.f.axfr && p.inScope {
-		// Transferred names are candidates like -ct's: each is still looked
-		// up, so only names that resolve are reported (#85).
-		added := cands.Add(candidates.AXFR, p.axfr.names)
-		if len(p.axfr.allowed) > 0 {
-			out.Info("%s", passive.AddedLine("Zone transfer", len(p.axfr.names), target, added))
-		}
+	if s.f.axfr && p.inScope && len(p.axfr.allowed) > 0 {
+		out.Info("%s", passive.AddedLine("Zone transfer", len(p.axfr.names), target, added.Transfer))
 	}
-	if s.f.nsecWalk && p.inScope {
-		// Walked names are candidates too, after the transfer's (#437).
-		added := cands.Add(candidates.NSEC, p.axfr.walked)
-		if len(p.axfr.walked) > 0 {
-			out.Info("%s", passive.AddedLine("NSEC walk", len(p.axfr.walked), target, added))
-		}
+	if s.f.nsecWalk && p.inScope && len(p.axfr.walked) > 0 {
+		out.Info("%s", passive.AddedLine("NSEC walk", len(p.axfr.walked), target, added.Walked))
 	}
-	if s.f.srv && p.inScope {
-		// Service names are looked up like wordlist entries, after them, so
-		// a resumed scan rebuilds the same list (#419).
-		names := srvNames()
-		out.Info("%s", passive.AddedLine("-srv", len(names), target, cands.AddUnseeded(candidates.SRV, names)))
+	if plan.ServiceNames {
+		out.Info("%s", passive.AddedLine("-srv", len(srvNames()), target, added.ServiceNames))
 	}
 	// The source names stay apart from the wordlist's entries, which every
 	// -dL target shares: joining them would copy the whole list (#365).

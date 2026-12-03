@@ -220,3 +220,43 @@ func TestAssemble(t *testing.T) {
 		t.Errorf("empty plan: extra %v, added %+v", extra, added)
 	}
 }
+
+// TestManySources covers #493: a set names the right source for every name
+// however many sources proposed names, where one byte of source bits held
+// only seven. A name several sources proposed lists each of them once, in
+// the order they were first added, also when one source adds names twice.
+func TestManySources(t *testing.T) {
+	const sources = 70
+	c := New("example.com", []string{"www"}, nil)
+	for i := range sources {
+		c.Add(fmt.Sprintf("s%d", i), []string{fmt.Sprintf("n%d", i), "shared", "www"})
+	}
+	for i := range sources {
+		name, want := fmt.Sprintf("n%d.example.com", i), []string{fmt.Sprintf("s%d", i)}
+		if got := c.SourcesOf(name); !slices.Equal(got, want) {
+			t.Errorf("sources of %s = %v, want %v", name, got, want)
+		}
+	}
+	all := make([]string, sources)
+	for i := range all {
+		all[i] = fmt.Sprintf("s%d", i)
+	}
+	if got := c.SourcesOf("shared.example.com"); !slices.Equal(got, all) {
+		t.Errorf("sources of shared = %v, want all %d sources", got, sources)
+	}
+	if got := c.SourcesOf("www.example.com"); !slices.Equal(got, append([]string{Wordlist}, all...)) {
+		t.Errorf("sources of www = %v, want the wordlist and all %d sources", got, sources)
+	}
+
+	// A source that adds names a second time keeps its one label and place.
+	c.Add("s3", []string{"n3", "n69", "late"})
+	for name, want := range map[string][]string{
+		"n3.example.com":   {"s3"},
+		"n69.example.com":  {"s3", "s69"},
+		"late.example.com": {"s3"},
+	} {
+		if got := c.SourcesOf(name); !slices.Equal(got, want) {
+			t.Errorf("sources of %s = %v, want %v", name, got, want)
+		}
+	}
+}

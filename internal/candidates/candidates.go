@@ -60,12 +60,41 @@ type Set struct {
 	seeds   map[string]struct{} // -seeds names plus every name a source proposed, full
 	owned   bool                // seeds is this set's copy, not the caller's map
 
-	// Provenance (#273): from has every name a source proposed, as a bit per
-	// label of who had it (bit 0 is the wordlist). Names missing from it are
-	// the wordlist's alone, so a scan without sources keeps no map.
-	labels []string
-	from   map[string]uint8
-	lists  map[uint8][]string // the labels of each bit set in use, shared by its results
+	// Provenance (#273): from has every name a source proposed, as the index
+	// in sets of who had it. Names missing from it are the wordlist's alone,
+	// so a scan without sources keeps no map. Any number of sources fits
+	// (#493): a set is a list of labels, not a fixed number of bits.
+	labels []string       // the wordlist, then each source in the order first added
+	from   map[string]int // index into sets
+	sets   [][]string     // each combination of labels in use, shared by its results
+	next   map[[2]int]int // a set and a label to the set with that label added
+}
+
+// The two sets every Set starts with: no source yet, and the wordlist alone.
+const (
+	setNone = iota
+	setWordlist
+)
+
+// with returns the index of set's labels plus label, kept in label order.
+func (c *Set) with(set, label int) int {
+	key := [2]int{set, label}
+	if id, ok := c.next[key]; ok {
+		return id
+	}
+	old, id := c.sets[set], set
+	if !slices.Contains(old, c.labels[label]) {
+		list := make([]string, 0, len(old)+1)
+		for i, l := range c.labels {
+			if i == label || slices.Contains(old, l) {
+				list = append(list, l)
+			}
+		}
+		c.sets = append(c.sets, list)
+		id = len(c.sets) - 1
+	}
+	c.next[key] = id
+	return id
 }
 
 // New starts a set from the wordlist's entries for target and the -seeds
@@ -113,7 +142,8 @@ func (c *Set) add(source string, names []string, seed bool) int {
 		return 0
 	}
 	if c.from == nil {
-		c.labels, c.from = []string{Wordlist}, map[string]uint8{}
+		c.labels, c.from = []string{Wordlist}, map[string]int{}
+		c.sets, c.next = [][]string{setNone: nil, setWordlist: FromWordlist}, map[[2]int]int{}
 	}
 	added := passive.Merge(c.entries, c.extra, names, c.target)
 	c.extra = append(c.extra, added...)
@@ -122,16 +152,20 @@ func (c *Set) add(source string, names []string, seed bool) int {
 		fresh[n] = struct{}{}
 	}
 	// A proposed name that was already an entry and that no earlier source
-	// had (those are in from) is a wordlist entry.
-	bit := uint8(1) << len(c.labels)
-	c.labels = append(c.labels, source)
+	// had (those are in from) is a wordlist entry. A source that adds names
+	// more than once, as a resumed NSEC walk does, keeps its one label.
+	label := slices.Index(c.labels, source)
+	if label < 0 {
+		c.labels = append(c.labels, source)
+		label = len(c.labels) - 1
+	}
 	proposed, _, _ := wordlist.Build(names, c.target)
 	for _, n := range proposed {
-		mask, seen := c.from[n]
+		set, seen := c.from[n]
 		if _, isNew := fresh[n]; !seen && !isNew {
-			mask = 1
+			set = setWordlist
 		}
-		c.from[n] = mask | bit
+		c.from[n] = c.with(set, label)
 	}
 	if !seed {
 		return len(added)
@@ -156,24 +190,11 @@ func (c *Set) SourcesOf(name string) []string {
 	if c == nil {
 		return FromWordlist
 	}
-	mask, ok := c.from[strings.TrimSuffix(strings.ToLower(name), "."+c.target)]
+	set, ok := c.from[strings.TrimSuffix(strings.ToLower(name), "."+c.target)]
 	if !ok {
 		return FromWordlist
 	}
-	if list, ok := c.lists[mask]; ok {
-		return list
-	}
-	var list []string
-	for i, label := range c.labels {
-		if mask&(1<<i) != 0 {
-			list = append(list, label)
-		}
-	}
-	if c.lists == nil {
-		c.lists = map[uint8][]string{}
-	}
-	c.lists[mask] = list
-	return list
+	return c.sets[set]
 }
 
 // RelativeSeeds returns the names under target, relative to it ("api" for

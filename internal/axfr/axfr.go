@@ -78,6 +78,9 @@ type Result struct {
 	// is set.
 	Walked   []string
 	WalkStop string
+	// WalkResume is where a walk that a network failure ended can go on
+	// from, as Options.Walk.After of a later attempt (#482); "" otherwise.
+	WalkResume string
 }
 
 func logf(f func(string, ...any), format string, args ...any) {
@@ -267,7 +270,7 @@ func (r *Result) walkReport(o Options, walked bool, w dns.WalkResult, host, targ
 		logf(o.Info, "-nsec-walk: not walking %s: %s", target, r.WalkStop)
 		return
 	}
-	r.Walked, r.WalkStop = w.Names, w.Stop
+	r.Walked, r.WalkStop, r.WalkResume = w.Names, w.Stop, w.Resume
 	r.Queries += w.Queries
 	if w.Stop != "" {
 		logf(o.Info, "NSEC walk: %s's chain for %s stopped after %d queries (%s); using the %d names listed", host, target, w.Queries, w.Stop, len(w.Names))

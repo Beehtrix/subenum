@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/TMHSDigital/subenum/examples/labs"
+	"github.com/TMHSDigital/subenum/internal/candidates"
 )
 
 // lab8 reads the built-in Lab 8 scenario, so a test can change a copy.
@@ -102,5 +103,52 @@ func TestE2ELabNSECWalkBounds(t *testing.T) {
 	got := seenResults(t, lastJSONLines(out))
 	if _, ok := got["mail.lab.example"]; code != exitOK || !ok || strings.Contains(out, "payroll-archive") || strings.Contains(out, "qa.build-farm") {
 		t.Errorf("-exclude: exit %d, results %v\n%s", code, got, out)
+	}
+}
+
+// TestE2EResumeContinuesNSECWalk covers #482: when the interrupted run's
+// NSEC walk was ended by a network failure, the resumed run goes on with it
+// from where it stopped. The names it lists then are tested after every
+// other candidate, so the saved position still names the same one, and the
+// report counts both walks. A later resume of that run would start from the
+// same lists.
+func TestE2EResumeContinuesNSECWalk(t *testing.T) {
+	t.Parallel()
+	zone := writeFile(t, "lab8.zone", lab8(t))
+	stats := filepath.Join(t.TempDir(), "run.json")
+	args := []string{"-nsec-walk", "-simulate-zone", zone, "-w", writeFile(t, "w.txt", "www\n"), "-format", "jsonl", "-stats", stats, "-progress=false", "lab.example"}
+	// The stopped run walked the chain up to mail (qa.build-farm sorts
+	// first) and had tested its first candidate, www.
+	path := writeState(t, resumeState{Args: args, Targets: []resumeTarget{{
+		Domain: "lab.example", AXFRDone: true, Denial: "nsec", RootDone: 1, Processed: 1, Total: 3,
+		NSEC: []string{"mail", "qa.build-farm"}, NSECStop: "read udp 127.0.0.1:53: i/o timeout", NSECResume: "mail.lab.example",
+	}}})
+	code, out := runCLIMerged(t, "-resume", path)
+	got := seenResults(t, lastJSONLines(out))
+	want := []string{"mail.lab.example", "ns1.lab.example", "payroll-archive.lab.example", "qa.build-farm.lab.example", "vpn.lab.example"}
+	if code != exitOK || len(got) != len(want) {
+		t.Fatalf("exit %d, results %v, want %v (www was tested before the interrupt)\n%s", code, got, want, out)
+	}
+	for _, name := range want {
+		if !slices.Equal(got[name].Sources, []string{"nsec"}) {
+			t.Errorf("%s: sources %v, want [nsec]", name, got[name].Sources)
+		}
+	}
+	if !strings.Contains(out, "Resuming the NSEC walk of lab.example after mail.lab.example") {
+		t.Errorf("want the resumed walk announced:\n%s", out)
+	}
+	if tg := axfrSummary(t, stats).Targets[0]; tg.NSECNames != 6 || tg.NSECStop != "" {
+		t.Errorf("report nsec_names = %d, nsec_stop = %q; want all 6 names and no stop", tg.NSECNames, tg.NSECStop)
+	}
+
+	// The names a resumed walk listed are candidates after the service
+	// names, the last of the interrupted run's, and stay in the state.
+	plan, added := candidates.Assemble("lab.example", []string{"www"}, nil, candidates.Plan{Walked: []string{"mail"}, ServiceNames: true, WalkedLate: []string{"vpn", "mail"}})
+	if _, extra := plan.Lists(); extra[0] != "mail" || extra[len(extra)-1] != "vpn" || added.WalkedLate != 1 {
+		t.Errorf("extra starts %q and ends %q, %d late names added; want mail first, vpn last and 1", extra[0], extra[len(extra)-1], added.WalkedLate)
+	}
+	st := resumeState{Targets: []resumeTarget{{Domain: "lab.example", NSECLate: []string{"vpn", "bad name!"}, NSECResume: "mail.lab.example.net"}}}
+	if dropped := st.sanitize(nil); dropped != 2 || !slices.Equal(st.Targets[0].NSECLate, []string{"vpn"}) || st.Targets[0].NSECResume != "" {
+		t.Errorf("sanitized state %+v (%d dropped), want the bad name and the resume point outside the target dropped", st.Targets[0], dropped)
 	}
 }

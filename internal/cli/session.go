@@ -902,7 +902,9 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 		plan.Transfer = p.axfr.names
 	}
 	if s.f.nsecWalk && p.inScope {
-		plan.Walked = p.axfr.walked
+		// What a resumed walk added comes last, so the positions the
+		// interrupted run saved still name the same candidates (#482).
+		plan.Walked, plan.WalkedLate = p.axfr.walked, p.axfr.walkedLate
 	}
 	cands, added := candidates.Assemble(target, entries, s.seeds, plan)
 	s.cur.cands = cands
@@ -916,8 +918,8 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 	if s.f.axfr && p.inScope && len(p.axfr.allowed) > 0 {
 		out.Info("%s", passive.AddedLine("Zone transfer", len(p.axfr.names), target, added.Transfer))
 	}
-	if s.f.nsecWalk && p.inScope && len(p.axfr.walked) > 0 {
-		out.Info("%s", passive.AddedLine("NSEC walk", len(p.axfr.walked), target, added.Walked))
+	if s.f.nsecWalk && p.inScope && len(p.axfr.walked)+len(p.axfr.walkedLate) > 0 {
+		out.Info("%s", passive.AddedLine("NSEC walk", len(p.axfr.walked)+len(p.axfr.walkedLate), target, added.Walked+added.WalkedLate))
 	}
 	if plan.ServiceNames {
 		out.Info("%s", passive.AddedLine("-srv", len(srvNames()), target, added.ServiceNames))

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -48,12 +49,28 @@ type targetAXFR struct {
 
 	walked   []string // relative to the target, from an -nsec-walk (#437)
 	walkStop string   // why the walk stopped early or did not run
+	// A walk a network failure ended can go on in a resumed run (#482):
+	// walkResume is where from, and walkedLate what resumed runs listed
+	// that way, kept apart because those names are candidates after every
+	// other one, so the positions an interrupted scan saved stay put.
+	walkResume string
+	walkedLate []string
 }
 
 // result is a as the library's axfr.Result, for report.Zone (#474).
 func (a targetAXFR) result() axfr.Result {
 	return axfr.Result{Names: a.names, Allowed: a.allowed, Tried: a.tried, Denial: a.denial, Queries: a.queries, Err: a.err,
-		Walked: a.walked, WalkStop: a.walkStop}
+		Walked: a.allWalked(), WalkStop: a.walkStop}
+}
+
+// allWalked returns every name the target's NSEC walks listed, sorted.
+func (a targetAXFR) allWalked() []string {
+	if len(a.walkedLate) == 0 {
+		return a.walked
+	}
+	all := append(slices.Clone(a.walked), a.walkedLate...)
+	slices.Sort(all)
+	return all
 }
 
 // zoneTransfer tries a full zone transfer of target from each of its name
@@ -66,12 +83,39 @@ func (a targetAXFR) result() axfr.Result {
 // -max-duration runs out (zero for none).
 func zoneTransfer(ctx context.Context, f cliFlags, port, target string, saved *resumeTarget, info func(string, ...any), skip func(string) bool, deadline time.Time) targetAXFR {
 	if saved != nil && saved.AXFRDone {
-		return targetAXFR{names: saved.AXFR, allowed: saved.AXFRServers, denial: dns.Denial(saved.Denial), done: true,
-			walked: saved.NSEC, walkStop: saved.NSECStop}
+		res := targetAXFR{names: saved.AXFR, allowed: saved.AXFRServers, denial: dns.Denial(saved.Denial), done: true,
+			walked: saved.NSEC, walkStop: saved.NSECStop, walkResume: saved.NSECResume, walkedLate: saved.NSECLate}
+		// A walk a network failure ended goes on from where it stopped,
+		// while the main pass can still test what it lists (#482).
+		if f.nsecWalk && saved.NSECResume != "" && !saved.Done && !saved.MainDone {
+			resumeWalk(ctx, f, port, target, &res, info, skip, deadline)
+		}
+		return res
 	}
 	if saved != nil && saved.Done {
 		return targetAXFR{} // finished before the interrupt: not scanned again (#315)
 	}
+	ask := zoneAsk(f, port, info, skip, deadline)
+	r := axfr.Try(ctx, target, ask.Options())
+	res := targetAXFR{names: r.Names, allowed: r.Allowed, tried: r.Tried, denial: r.Denial, queries: r.Queries, done: true, err: r.Err,
+		walked: r.Walked, walkStop: r.WalkStop, walkResume: r.WalkResume}
+	if r.Err != "" {
+		flag := "-axfr"
+		if !f.axfr {
+			flag = "-nsec-walk"
+		}
+		info("Warning: %s: %s; scanning %s without %s", flag, r.Err, target, ask.Without())
+		return res
+	}
+	if f.axfr && len(r.Allowed) == 0 && f.verbose && ctx.Err() == nil {
+		info("-axfr: no name server of %s allowed a zone transfer (%d addresses asked)", target, r.Tried)
+	}
+	return res
+}
+
+// zoneAsk is the request -axfr and -nsec-walk make of a target's name
+// servers, with the run's bounds.
+func zoneAsk(f cliFlags, port string, info func(string, ...any), skip func(string) bool, deadline time.Time) axfr.Ask {
 	ask := axfr.Ask{
 		Transfer: f.axfr, // -nsec-walk alone asks for no transfer
 		Walk:     f.nsecWalk,
@@ -96,19 +140,36 @@ func zoneTransfer(ctx context.Context, f cliFlags, port, target string, saved *r
 		// transfer never leaves the machine (#434).
 		ask.Server = f.dnsServer
 	}
+	return ask
+}
+
+// resumeWalk goes on with the NSEC walk an interrupted run left at
+// res.walkResume after a network failure (#482). What it lists that the
+// earlier walks did not joins res.walkedLate, and its outcome replaces the
+// saved stop reason. The transfers are not asked for again. When the name
+// servers cannot be reached this time either, res keeps its resume point
+// for the next run.
+func resumeWalk(ctx context.Context, f cliFlags, port, target string, res *targetAXFR, info func(string, ...any), skip func(string) bool, deadline time.Time) {
+	ask := zoneAsk(f, port, info, skip, deadline)
+	ask.Transfer, ask.WalkAfter = false, res.walkResume
+	info("Resuming the NSEC walk of %s after %s (the interrupted run's walk stopped: %s)", target, res.walkResume, res.walkStop)
 	r := axfr.Try(ctx, target, ask.Options())
-	res := targetAXFR{names: r.Names, allowed: r.Allowed, tried: r.Tried, denial: r.Denial, queries: r.Queries, done: true, err: r.Err,
-		walked: r.Walked, walkStop: r.WalkStop}
-	if r.Err != "" {
-		flag := "-axfr"
-		if !f.axfr {
-			flag = "-nsec-walk"
+	res.queries = r.Queries
+	if r.Err != "" || r.Denial != dns.DenialNSEC {
+		info("Warning: -nsec-walk: could not resume the walk of %s; scanning the names listed before", target)
+		return
+	}
+	have := make(map[string]bool, len(res.walked)+len(res.walkedLate))
+	for _, n := range res.walked {
+		have[n] = true
+	}
+	for _, n := range res.walkedLate {
+		have[n] = true
+	}
+	for _, n := range r.Walked {
+		if !have[n] {
+			res.walkedLate = append(res.walkedLate, n)
 		}
-		info("Warning: %s: %s; scanning %s without %s", flag, r.Err, target, ask.Without())
-		return res
 	}
-	if f.axfr && len(r.Allowed) == 0 && f.verbose && ctx.Err() == nil {
-		info("-axfr: no name server of %s allowed a zone transfer (%d addresses asked)", target, r.Tried)
-	}
-	return res
+	res.walkStop, res.walkResume = r.WalkStop, r.WalkResume
 }

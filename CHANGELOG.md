@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `-permute` and `-ptr` passes (and the TUI's permutation pass) reuse the main pass's wildcard check of the same target instead of sending the wildcard probes again, so each extra pass sends only its apex lookup before it starts; wildcard filtering is unchanged (#464).
 
 ### Fixed
+- `-resume`: an `-nsec-walk` that a timeout or another network failure ended is no longer kept as final once the scan has started. The resumed run goes on with the walk from the name it stopped at and tests the names it lists after every other candidate, so the saved position stays valid; the report's `nsec_names` and `nsec_stop` cover both walks (#482).
 - TUI: the **NSEC Walk** resends a step that fails on the network, up to **Attempts** times, as the command line does with `-attempts`. The command line, TUI, library, MCP server and `-dry-run` now join a target's candidates and build the zone transfer and NSEC walk request with the same code (#472).
 - TUI: the permutation pass now says when its seed names give more than 1,000,000 candidates and it stops building them there, as the command line does, and the names the sources, zone transfer and NSEC walk add are no longer merged into a copy of the whole wordlist (#472).
 

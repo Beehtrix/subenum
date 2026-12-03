@@ -73,6 +73,13 @@ func (st *resumeState) sanitize(excludes []string) (dropped int) {
 		t.CT = keepNames(t.CT, relOK)
 		t.AXFR = keepNames(t.AXFR, relOK)
 		t.NSEC = keepNames(t.NSEC, relOK)
+		t.NSECLate = keepNames(t.NSECLate, relOK)
+		// A resume point is a name of the chain under the target; the walk
+		// asks the name server about the name after it.
+		if rel, ok := strings.CutSuffix(t.NSECResume, "."+t.Domain); t.NSECResume != "" && (!ok || !printable(rel)) {
+			t.NSECResume = ""
+			dropped++
+		}
 		for src, names := range t.Sources {
 			if !stateLabel.MatchString(src) {
 				delete(t.Sources, src)

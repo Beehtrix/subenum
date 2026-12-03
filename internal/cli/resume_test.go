@@ -1403,3 +1403,33 @@ func TestE2EResumePerTargetCounts(t *testing.T) {
 		t.Fatalf("targets = %+v, want 2 found each", s.Targets)
 	}
 }
+
+// TestSaveResumeStateKeepsWalkResumePoint covers #482: once a target's scan
+// has started, the state keeps where a network failure ended its NSEC walk
+// and the names resumed runs listed after that, apart from the first
+// walk's, so the next resume goes on with the walk and rebuilds the same
+// candidate order.
+func TestSaveResumeStateKeepsWalkResumePoint(t *testing.T) {
+	f := cliFlags{stateFile: filepath.Join(t.TempDir(), "state.json")}
+	saveResumeState(&session{
+		f: f, out: output.New(nil, false, output.FormatText),
+		targets:      []string{"a.example"},
+		status:       []report.Status{report.StatusInterrupted},
+		entryDigests: []string{"d1"},
+		results: []targetResult{{done: true, axfr: targetAXFR{done: true, walked: []string{"api"}, walkedLate: []string{"vpn"},
+			walkStop: "read udp: i/o timeout", walkResume: "vpn.a.example"}}},
+		runs: []resultLog{{}},
+	})
+	data, err := os.ReadFile(f.stateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st resumeState
+	if err := json.Unmarshal(data, &st); err != nil {
+		t.Fatal(err)
+	}
+	tg := st.Targets[0]
+	if !tg.AXFRDone || !slices.Equal(tg.NSEC, []string{"api"}) || !slices.Equal(tg.NSECLate, []string{"vpn"}) || tg.NSECResume != "vpn.a.example" {
+		t.Errorf("saved %+v, want the walk's names, the late names apart and the resume point", tg)
+	}
+}

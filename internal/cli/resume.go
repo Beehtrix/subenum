@@ -76,6 +76,11 @@ type resumeTarget struct {
 	// early or did not run, reused on resume like AXFR (#437).
 	NSEC     []string `json:"nsec,omitempty"`
 	NSECStop string   `json:"nsec_stop,omitempty"`
+	// NSECResume is where a walk that a network failure ended can go on
+	// from, and NSECLate the names resumed runs listed that way, which are
+	// candidates after every other one (#482).
+	NSECResume string   `json:"nsec_resume,omitempty"`
+	NSECLate   []string `json:"nsec_late,omitempty"`
 }
 
 // resumePass is how far an interrupted scan pass got.
@@ -588,6 +593,7 @@ func saveResumeState(s *session) bool {
 		if res.axfr.done && (scanned || (saved != nil && saved.AXFRDone)) {
 			t.AXFR, t.AXFRServers, t.AXFRDone, t.Denial = res.axfr.names, res.axfr.allowed, true, string(res.axfr.denial)
 			t.NSEC, t.NSECStop = res.axfr.walked, res.axfr.walkStop
+			t.NSECResume, t.NSECLate = res.axfr.walkResume, res.axfr.walkedLate
 		}
 		// A target is finished only if its scan (and any -permute and -ptr
 		// pass) completed before the interrupt, with nothing left by

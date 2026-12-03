@@ -263,6 +263,10 @@ type Plan struct {
 	Transfer     []string   // the names a zone transfer gave (-axfr)
 	Walked       []string   // the names an NSEC walk listed (-nsec-walk)
 	ServiceNames bool       // add the built-in service names (-srv)
+	// WalkedLate are the names a resumed run's NSEC walk listed after the
+	// interrupted run's walk had stopped (#482). They come last, so every
+	// position the interrupted run saved still names the same candidate.
+	WalkedLate []string
 }
 
 // Added counts the names each part of a Plan added: the ones that were not
@@ -272,13 +276,14 @@ type Added struct {
 	Transfer     int
 	Walked       int
 	ServiceNames int
+	WalkedLate   int
 }
 
 // Assemble builds target's candidate set from the wordlist's entries, the
 // -seeds names (nil for none) and a Plan, always in this order: the
-// entries, each source's names, the transfer's, the walk's, then the
-// service names, which do not seed the -permute pass (#419). Neither
-// entries nor seeds is written to.
+// entries, each source's names, the transfer's, the walk's, the service
+// names, which do not seed the -permute pass (#419), then the names a
+// resumed walk added. Neither entries nor seeds is written to.
 func Assemble(target string, entries []string, seeds map[string]struct{}, p Plan) (*Set, Added) {
 	c := New(target, entries, seeds)
 	added := Added{Sources: make([]int, len(p.Sources))}
@@ -290,5 +295,6 @@ func Assemble(target string, entries []string, seeds map[string]struct{}, p Plan
 	if p.ServiceNames {
 		added.ServiceNames = c.AddUnseeded(SRV, ServiceNames())
 	}
+	added.WalkedLate = c.Add(NSEC, p.WalkedLate)
 	return c, added
 }

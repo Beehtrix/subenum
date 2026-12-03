@@ -208,3 +208,53 @@ func TestWalkNSECRetriesDroppedStep(t *testing.T) {
 		}
 	}
 }
+
+// TestWalkNSECResume covers #482: a walk a network failure ended says where
+// it stopped, and a later walk goes on from there without asking for the
+// chain before it, so the two together list the whole zone. A walk that
+// finished, or that a wrong answer ended, has nowhere to resume.
+func TestWalkNSECResume(t *testing.T) {
+	t.Parallel()
+	var dropped atomic.Bool
+	var asked atomic.Int64
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		asked.Add(1)
+		if q.Name == "\x00.corp.example.test" && dropped.CompareAndSwap(false, true) {
+			return dnstest.Dropped
+		}
+		i, owner := slices.BinarySearchFunc(testChain, q.Name, canonicalCompare)
+		if owner {
+			return dnstest.Reply{A: []string{"192.0.2.1"}}
+		}
+		return dnstest.Reply{RCode: 3, NSEC: []dnstest.NSEC{{Owner: testChain[i-1], Next: testChain[i%len(testChain)]}}}
+	})
+	opts := WalkOptions{Timeout: 300 * time.Millisecond}
+	first := WalkNSEC(context.Background(), srv.Addr, "example.test", opts)
+	if first.Stop == "" || first.Resume != "corp.example.test" || !slices.Equal(first.Names, []string{"api", "corp"}) {
+		t.Fatalf("first walk %+v, want api and corp listed and a resume point at corp", first)
+	}
+	opts.After = first.Resume
+	second := WalkNSEC(context.Background(), srv.Addr, "example.test", opts)
+	if second.Stop != "" || second.Resume != "" || !slices.Equal(second.Names, []string{"a.corp", "vpn.corp", "www"}) {
+		t.Errorf("resumed walk %+v, want the rest of the chain and no stop", second)
+	}
+	// Two steps and the dropped one, then the five steps left of the seven.
+	if first.Queries != 3 || second.Queries != 5 || asked.Load() != 8 {
+		t.Errorf("queries %d then %d (%d reached the server), want 3 then 5: the resumed walk must not start over", first.Queries, second.Queries, asked.Load())
+	}
+
+	// A resume point outside the zone is ignored: the walk starts at the apex.
+	opts.After = "corp.example.net"
+	if full := WalkNSEC(context.Background(), srv.Addr, "example.test", opts); full.Stop != "" || len(full.Names) != 5 {
+		t.Errorf("walk after a name outside the zone: %+v, want the whole chain", full)
+	}
+
+	// A chain that loops is not a network failure: nothing to resume.
+	loop := dnstest.Start(t, func(dnstest.Query) dnstest.Reply {
+		return dnstest.Reply{RCode: 3, NSEC: []dnstest.NSEC{{Owner: "example.test", Next: "example.test"}}}
+	})
+	bad := WalkNSEC(context.Background(), loop.Addr, "other.test", WalkOptions{Timeout: time.Second})
+	if bad.Stop == "" || bad.Resume != "" {
+		t.Errorf("malformed walk %+v, want a stop and no resume point", bad)
+	}
+}

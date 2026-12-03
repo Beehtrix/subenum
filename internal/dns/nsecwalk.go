@@ -39,6 +39,10 @@ type WalkOptions struct {
 	// 0 or 1 sends each step once. Every retry takes a Limiter slot and
 	// counts toward MaxQueries. A wrong or malformed answer is not retried.
 	Attempts int
+	// After, when set, is the name in the zone to go on from instead of the
+	// apex: an earlier walk's WalkResult.Resume, so the chain before it is
+	// not asked for again (#482).
+	After string
 }
 
 // WalkResult is what a walk listed.
@@ -52,6 +56,11 @@ type WalkResult struct {
 	// Stop says why the walk ended before the chain led back to the apex;
 	// "" when it listed the whole zone.
 	Stop string
+	// Resume is set when a network failure ended the walk (a timeout, a
+	// refused connection): the last name of the chain it reached, which a
+	// later walk can go on from as WalkOptions.After (#482). "" when the
+	// walk finished, or stopped for a reason asking again would not change.
+	Resume string
 }
 
 // WalkNSEC lists zone's names by walking its NSEC chain (#437): starting at
@@ -76,6 +85,9 @@ func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res Walk
 		sort.Strings(res.Names)
 	}()
 	owner := zone
+	if after := lowerASCII(strings.TrimSuffix(o.After, ".")); strings.HasSuffix(after, "."+zone) {
+		owner = after
+	}
 	for {
 		switch {
 		case ctx.Err() != nil:
@@ -109,6 +121,9 @@ func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res Walk
 		}
 		if err != nil {
 			res.Stop = err.Error()
+			if retryable(ctx, err) {
+				res.Resume = owner
+			}
 			return res
 		}
 		if next == zone {

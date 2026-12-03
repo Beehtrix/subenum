@@ -28,6 +28,9 @@ type Ask struct {
 	Rate       int
 	Attempts   int
 	Deadline   time.Time
+	// WalkAfter goes on with a walk a network failure ended, from its
+	// Result.WalkResume, instead of starting at the apex (#482).
+	WalkAfter string
 
 	// Skip reports names out of scope (-exclude): such name servers are
 	// neither resolved nor contacted (#372), and the walk neither returns
@@ -59,6 +62,7 @@ func (a Ask) Options() Options {
 			Deadline:   a.Deadline,
 			Skip:       a.Skip,
 			Attempts:   a.Attempts,
+			After:      a.WalkAfter,
 		}
 	}
 	return o

@@ -27,6 +27,7 @@ type permuteInput struct {
 	seeds        map[string]struct{} // -seeds names, and -ct names under target
 	words        []string            // -permute-w words; nil means the built-in list (#376)
 	prev         *resumePass         // the pass's state from an interrupted run, if it had started
+	spent        int64               // names the target's main pass tested, out of -max-queries (#478)
 	restoredHits int                 // permutation results that run already found
 	wildcard     *scan.WildcardCheck // the main pass's wildcard check, reused (#464)
 }
@@ -122,19 +123,31 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 	// permutation would otherwise be built from the candidate list itself,
 	// giving names such as <candidate>.api-dev.<target>, and multiply the
 	// pass past the recursion ceiling (#111).
-	pass := scanPass{domain: target, entries: perms, maxQueries: s.f.maxQueries, flat: true, wildcard: p.wildcard}
+	// -max-queries is one budget for the target's passes (#478): this one
+	// gets what the main pass left.
+	pass := scanPass{domain: target, entries: perms, flat: true, wildcard: p.wildcard}
+	spent := p.spent
+	if p.prev != nil {
+		spent += p.prev.Processed
+	}
+	left, ok := remainingBudget(s.f.maxQueries, spent)
+	switch {
+	case !ok && p.prev != nil:
+		out.Info("Permutation pass for %s: the -max-queries budget of %d was spent before the run stopped", target, s.f.maxQueries)
+		res.pass = targetResult{done: true, final: p.prev.event()}
+		return res
+	case !ok:
+		out.Info("Permutation pass for %s: the -max-queries budget of %d was spent by the scan; %d candidates not tested", target, s.f.maxQueries, len(perms))
+		res.pass = untestedPass(len(perms))
+		return res
+	}
+	pass.maxQueries = left
 	if p.prev != nil {
 		// A copy: the saved state keeps its pending names should this pass
 		// stop before it reports (#315).
 		prev := *p.prev
 		p.prev = &prev
-		left, ok := remainingBudget(s.f.maxQueries, prev.Processed)
-		if !ok {
-			out.Info("Permutation pass for %s: the -max-queries budget of %d was spent before the run stopped", target, s.f.maxQueries)
-			res.pass = targetResult{done: true, final: prev.event()}
-			return res
-		}
-		pass.resumeFrom, pass.maxQueries = prev.RootDone, left
+		pass.resumeFrom = prev.RootDone
 		prev.handOverPending(&pass, s.f.retryIncon)
 		out.Info("Resuming the permutation pass for %s at candidate %d of %d", target, prev.RootDone, len(perms))
 	} else {

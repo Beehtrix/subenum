@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/TMHSDigital/subenum/internal/output"
 )
 
 func TestE2EExpiredMainPassDefersPermutation(t *testing.T) {
@@ -50,5 +52,48 @@ func TestE2EExpiredMainPassDefersPermutation(t *testing.T) {
 	_, summary = jsonlRecords(t, stdout)
 	if len(summary.Targets) != 1 || summary.Targets[0].Permutation == nil || summary.Targets[0].Permutation.Found == 0 || summary.Verdict != "complete" {
 		t.Errorf("resumed scan did not finish the deferred pass: %+v", summary)
+	}
+}
+
+// TestE2EMaxQueriesIsOneBudgetPerTarget covers #478: -max-queries is the
+// most names a target's passes test between them, not a cap each pass gets
+// in full. The permutation pass tests what the main pass left, and when
+// nothing is left its candidates are counted as skipped by the cap.
+func TestE2EMaxQueriesIsOneBudgetPerTarget(t *testing.T) {
+	t.Parallel()
+	words := writeFile(t, "words.txt", "www\nmail\nweb\n")
+	run := func(maxQueries string) (output.TargetSummary, string) {
+		t.Helper()
+		code, stdout, stderr := runCLIStreams(t, "-simulate", "-seed", "7", "-hit-rate", "100",
+			"-permute", "-w", words, "-format", "jsonl", "-progress=false", "-max-queries", maxQueries, "example.com")
+		if code != exitOK {
+			t.Fatalf("-max-queries %s: exit %d\n%s", maxQueries, code, stderr)
+		}
+		_, summary := jsonlRecords(t, stdout)
+		if len(summary.Targets) != 1 || summary.Targets[0].Permutation == nil {
+			t.Fatalf("-max-queries %s: want one target with a permutation pass, got %+v", maxQueries, summary)
+		}
+		return summary.Targets[0], stderr
+	}
+
+	ts, _ := run("5")
+	if p := ts.Permutation; ts.Processed != 3 || p.Processed != 2 || int64(p.Candidates) <= p.Processed {
+		t.Errorf("-max-queries 5: main pass tested %d and the permutation pass %d of %d; want 3 and 2, 5 in all",
+			ts.Processed, p.Processed, p.Candidates)
+	}
+	if ts.Verdict != "degraded" || !strings.Contains(ts.Reason, "permutation pass: -max-queries reached") {
+		t.Errorf("-max-queries 5: verdict %q (%s), want degraded by the capped permutation pass", ts.Verdict, ts.Reason)
+	}
+
+	ts, stderr := run("3")
+	if p := ts.Permutation; ts.Processed != 3 || p.Processed != 0 || p.Candidates == 0 {
+		t.Errorf("-max-queries 3: main pass tested %d and the permutation pass %d of %d; want 3 and 0",
+			ts.Processed, p.Processed, p.Candidates)
+	}
+	if !strings.Contains(stderr, "the -max-queries budget of 3 was spent by the scan") {
+		t.Errorf("-max-queries 3: want the untested permutation pass named:\n%s", stderr)
+	}
+	if ts.Verdict != "degraded" || !strings.Contains(ts.Reason, "candidates not tested") {
+		t.Errorf("-max-queries 3: verdict %q (%s), want degraded: no candidate was tested", ts.Verdict, ts.Reason)
 	}
 }

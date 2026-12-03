@@ -780,7 +780,7 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	// candidate list, and it resumes from its own position (#107).
 	if s.f.permute && s.passMayFollow(res) {
 		in := permuteInput{target: target, entries: p.entries, extra: p.extra, found: s.cur.log.mainPassNames(), seeds: p.seeds, words: s.permWords, restoredHits: restoredHits,
-			wildcard: res.final.WildcardCheck}
+			wildcard: res.final.WildcardCheck, spent: res.final.Processed}
 		if p.saved != nil {
 			in.prev = p.saved.Permute
 		}
@@ -798,13 +798,15 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	if s.f.ptr && p.inScope && !res.failed && s.passMayFollow(res) {
 		fingerprints := [][]dns.Record{res.final.Stats.Fingerprint}
 		wildcard := res.final.WildcardCheck
+		spent := res.final.Processed // names tested so far, out of -max-queries (#478)
 		if perm := res.permutation; perm != nil && perm.pass.done {
+			spent += perm.pass.final.Processed
 			fingerprints = append(fingerprints, perm.pass.final.Stats.Fingerprint)
 			if perm.pass.final.WildcardCheck != nil {
 				wildcard = perm.pass.final.WildcardCheck
 			}
 		}
-		res.ptr = runPTRPass(ctx, s, target, p.entries, p.extra, wildcard, fingerprints...)
+		res.ptr = runPTRPass(ctx, s, target, spent, p.entries, p.extra, wildcard, fingerprints...)
 		if res.ptr.pass.failed {
 			res.failed = true
 		}

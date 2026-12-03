@@ -77,9 +77,12 @@ func ptrCandidates(target string, names, entries, extra []string, found []output
 // found, and scans the names under the target they give as a flat pass, so
 // a stale PTR record is not reported, and the results carry sources ["ptr"].
 // The scan is fully guarded (preflight, wildcard filtering, -rate,
-// -max-queries, -max-duration, -exclude). A resumed run does it again: its
-// lookups are few, and names it already found are not reported twice.
-func runPTRPass(ctx context.Context, s *session, target string, entries, extra []string, wildcard *scan.WildcardCheck, fingerprints ...[]dns.Record) *ptrResult {
+// -max-duration, -exclude) and tests what the passes before it left of
+// -max-queries: spent is the names they tested (#478). The lookups are not
+// names tested; they are capped at -max-queries addresses on their own, as
+// the library's are. A resumed run does the pass again: its lookups are
+// few, and names it already found are not reported twice.
+func runPTRPass(ctx context.Context, s *session, target string, spent int64, entries, extra []string, wildcard *scan.WildcardCheck, fingerprints ...[]dns.Record) *ptrResult {
 	out := s.out
 	res := &ptrResult{}
 	if s.f.testMode {
@@ -110,8 +113,14 @@ func runPTRPass(ctx context.Context, s *session, target string, entries, extra [
 	if len(cands) == 0 {
 		return res
 	}
+	left, ok := remainingBudget(s.f.maxQueries, spent)
+	if !ok {
+		out.Info("PTR pass for %s: the -max-queries budget of %d was spent by the scan; %d names the PTR records gave were not tested", target, s.f.maxQueries, len(cands))
+		res.pass = untestedPass(len(cands))
+		return res
+	}
 	var refound refoundCount
-	res.pass, refound = s.runPass(ctx, scanPass{domain: target, entries: cands, maxQueries: s.f.maxQueries, flat: true, wildcard: wildcard}, s.emitPTR)
+	res.pass, refound = s.runPass(ctx, scanPass{domain: target, entries: cands, maxQueries: left, flat: true, wildcard: wildcard}, s.emitPTR)
 	if refound.names > 0 && res.pass.done {
 		res.pass.final = withoutRefound(res.pass.final, refound)
 	}

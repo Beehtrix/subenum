@@ -235,6 +235,13 @@ func remainingBudget(maxQueries int, processed int64) (left int, ok bool) {
 	return left, left > 0
 }
 
+// untestedPass is the result of a pass whose n candidates were all left
+// untested because the target's earlier passes spent -max-queries (#478):
+// it counts them as skipped by the cap, as a pass that ran into it does.
+func untestedPass(n int) targetResult {
+	return targetResult{done: true, final: scan.Event{Kind: scan.EventDone, Total: int64(n), Stats: scan.Stats{Skipped: int64(n)}}}
+}
+
 // entryDigest fingerprints a target's normalized wordlist.
 func entryDigest(entries []string) string {
 	h := sha256.New()

@@ -592,6 +592,18 @@ func (m Model) beginPermutation(msg permutationReadyMsg) (tea.Model, tea.Cmd) {
 	if msg.tooLong > 0 {
 		sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: skipped %d candidates longer than 253 characters", msg.tooLong)))
 	}
+	// Max Names is one budget for the scan's passes, as -max-queries is on
+	// the command line (#478): this pass tests what the main pass left, and
+	// with nothing left its candidates count as skipped by the cap.
+	left := m.vals.MaxQueries - int(sv.main.Processed)
+	if m.vals.MaxQueries > 0 && left <= 0 {
+		n := int64(len(msg.candidates))
+		sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: %s of %d was spent by the scan; %d candidates not tested", settingLabel(scan.SettingMaxQueries), m.vals.MaxQueries, n)))
+		sv.perm.done, sv.perm.final = true, scan.Event{Kind: scan.EventDone, Total: n, Stats: scan.Stats{Skipped: n}}
+		sv.done = true
+		m.finishOutput(*sv.main)
+		return m, nil
+	}
 	sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: %d candidates from %d seed names", len(msg.candidates), msg.seeds)))
 	sv.processed, sv.total, sv.eta, sv.etaText = 0, int64(len(msg.candidates)), nil, ""
 
@@ -600,6 +612,9 @@ func (m Model) beginPermutation(msg permutationReadyMsg) (tea.Model, tea.Cmd) {
 	opts := m.vals.options(msg.candidates, m.seed)
 	opts.Recursive, opts.Depth = false, 1
 	opts.Pool, opts.Deadline = m.pool, m.deadline
+	if m.vals.MaxQueries > 0 {
+		opts.MaxQueries = left
+	}
 	// The main pass already checked the domain for a wildcard (#464).
 	opts.WildcardCheck = sv.main.WildcardCheck
 

@@ -284,13 +284,16 @@ func emitRemoved(ctx context.Context, s *session, summary *output.Summary) int64
 		return 0
 	}
 	// The check spends what is left of the run's budgets (#276): -max-queries
-	// per target, less the names the targets tested, and the -max-duration
-	// deadline. Names it does not reach are counted unverified below.
+	// per target, less the names the targets' passes tested, and the
+	// -max-duration deadline. Names it does not reach are counted unverified below.
 	budget := 0
 	if s.f.maxQueries > 0 {
 		left := int64(s.f.maxQueries) * int64(len(summary.Targets))
 		for _, t := range summary.Targets {
 			left -= t.Processed
+			if t.Permutation != nil {
+				left -= t.Permutation.Processed
+			}
 		}
 		if left < 1 {
 			out.Info("Note: -diff is not checking removed names because the -max-queries budget is spent")

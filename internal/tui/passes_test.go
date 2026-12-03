@@ -350,3 +350,77 @@ func TestPermutationPassStates(t *testing.T) {
 		t.Errorf("results file after a failed permutation pass (err %v): %q", err, data)
 	}
 }
+
+// TestPermutationPassSharesMaxNames covers #478: Max Names is one budget
+// for the scan's passes. With two wordlist names tested, a budget of three
+// leaves the permutation pass one candidate, and a budget of two leaves it
+// none, which the report counts as skipped by the cap.
+func TestPermutationPassSharesMaxNames(t *testing.T) {
+	redirectConfig(t)
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Name == "www.example.com" {
+			if q.Type == dnsmessage.TypeA {
+				return dnstest.Reply{A: []string{"192.0.2.10"}}
+			}
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	run := func(maxNames string) (scanViewModel, output.TargetSummary) {
+		t.Helper()
+		dir := t.TempDir()
+		wl, out := filepath.Join(dir, "wl.txt"), filepath.Join(dir, "out.jsonl")
+		if err := os.WriteFile(wl, []byte("www\nmail\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m := New(Options{Version: "test"})
+		sized, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+		m = sized.(Model)
+		for f, v := range map[int]string{
+			fieldDomain: "example.com", fieldWordlist: wl, fieldDNSServer: srv.Addr,
+			fieldTypes: "A", fieldOutput: out, fieldFormat: "jsonl", fieldMaxQueries: maxNames,
+		} {
+			m.form.inputs[f].SetValue(v)
+		}
+		m.form.toggles[fieldPermute] = true
+		next, load := m.Update(keyCtrlR)
+		m = next.(Model)
+		if m.form.err != "" || load == nil {
+			t.Fatalf("ctrl+r: error %q, load started %v", m.form.err, load != nil)
+		}
+		next, listen := m.Update(load())
+		m = drive(t, next.(Model), listen)
+		if !m.scanView.done || m.scanView.failed() {
+			t.Fatalf("Max Names %s: done %v, failed %v\n%s", maxNames, m.scanView.done, m.scanView.failed(), m.scanView.View())
+		}
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+		var summary output.Summary
+		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &summary); err != nil || len(summary.Targets) != 1 || summary.Targets[0].Permutation == nil {
+			t.Fatalf("Max Names %s: no report with a permutation pass (err %v): %s", maxNames, err, lines[len(lines)-1])
+		}
+		return m.scanView, summary.Targets[0]
+	}
+
+	_, ts := run("3")
+	if p := ts.Permutation; ts.Processed != 2 || p.Processed != 1 || p.Candidates < 2 {
+		t.Errorf("Max Names 3: main pass tested %d and the permutation pass %d of %d; want 2 and 1", ts.Processed, p.Processed, p.Candidates)
+	}
+	if ts.Verdict != scan.VerdictDegraded || !strings.Contains(ts.Reason, "permutation pass: ") {
+		t.Errorf("Max Names 3: verdict %q (%s), want degraded by the capped permutation pass", ts.Verdict, ts.Reason)
+	}
+
+	sv, ts := run("2")
+	if p := ts.Permutation; ts.Processed != 2 || p.Processed != 0 || p.Candidates < 2 {
+		t.Errorf("Max Names 2: main pass tested %d and the permutation pass %d of %d; want 2 and 0", ts.Processed, p.Processed, p.Candidates)
+	}
+	if notices := strings.Join(sv.messages, "\n"); !strings.Contains(notices, "of 2 was spent by the scan") {
+		t.Errorf("Max Names 2: want the untested pass named:\n%s", notices)
+	}
+	if ts.Verdict != scan.VerdictDegraded || !strings.Contains(ts.Reason, "candidates not tested") {
+		t.Errorf("Max Names 2: verdict %q (%s), want degraded: no candidate was tested", ts.Verdict, ts.Reason)
+	}
+}

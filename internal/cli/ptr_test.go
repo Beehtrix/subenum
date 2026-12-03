@@ -377,3 +377,33 @@ func TestResumeStateIsChecked(t *testing.T) {
 		t.Errorf("www records %v, want the A record alone", got["www.example.com"].Records)
 	}
 }
+
+// TestE2EPTRSharesMaxQueries covers #478: the PTR pass tests what the
+// scan left of -max-queries, as the library's does. With the one wordlist
+// name tested, -max-queries 3 leaves two of the three names the PTR records
+// give, and -max-queries 1 leaves none, which the report counts as skipped.
+func TestE2EPTRSharesMaxQueries(t *testing.T) {
+	t.Parallel()
+	z := &ptrTrioZone{}
+	code, out, ts := runPTRTrio(t, dnstest.Start(t, z.answer), "-max-queries", "3")
+	if code != exitOK || ts.PTRAddresses != 3 || ts.PTRNames != 3 || ts.PTRFound != 2 {
+		t.Errorf("-max-queries 3: exit %d, ptr_addresses %d, ptr_names %d, ptr_found %d; want 3, 3 and 2\n%s",
+			code, ts.PTRAddresses, ts.PTRNames, ts.PTRFound, out)
+	}
+	if ts.Verdict != "degraded" || !strings.Contains(ts.Reason, "PTR pass: -max-queries reached; 1 candidates not tested") {
+		t.Errorf("-max-queries 3: verdict %q (%s), want degraded by the capped PTR pass", ts.Verdict, ts.Reason)
+	}
+
+	z = &ptrTrioZone{}
+	code, out, ts = runPTRTrio(t, dnstest.Start(t, z.answer), "-max-queries", "1")
+	if code != exitOK || ts.PTRAddresses != 1 || ts.PTRNames != 1 || ts.PTRFound != 0 {
+		t.Errorf("-max-queries 1: exit %d, ptr_addresses %d, ptr_names %d, ptr_found %d; want 1, 1 and 0\n%s",
+			code, ts.PTRAddresses, ts.PTRNames, ts.PTRFound, out)
+	}
+	if !strings.Contains(out, "the -max-queries budget of 1 was spent by the scan; 1 names the PTR records gave were not tested") {
+		t.Errorf("-max-queries 1: want the untested names counted:\n%s", out)
+	}
+	if ts.Verdict != "degraded" {
+		t.Errorf("-max-queries 1: verdict %q (%s), want degraded", ts.Verdict, ts.Reason)
+	}
+}

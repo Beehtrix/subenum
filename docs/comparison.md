@@ -21,6 +21,8 @@ subenum is one tool among several good ones, and most of them do something bette
 
 Checked against massdns v1.1.0, puredns v2.1.1, shuffledns v1.2.1, dnsx v1.3.1, subfinder v2.17.0 and Amass v5.1.3 on 2026-12-09. A tool's own documentation wins where this table is out of date.
 
+As of 2026-12-09, puredns has had no release since v2.1.1 in April 2023.
+
 ## Where subenum fits
 
 Use subenum when the result has to be defended: a scope document that quotes a query rate, a monitoring job that must not report a name as removed because a resolver timed out, a CI gate, or a class. It:

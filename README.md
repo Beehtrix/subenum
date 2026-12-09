@@ -9,6 +9,7 @@
 [![Go Reference](https://img.shields.io/badge/go-reference-4CC9A0?style=for-the-badge&labelColor=0E1726&logo=go&logoColor=E8ECF2)](https://pkg.go.dev/github.com/TMHSDigital/subenum/pkg/subenum)
 [![Container image](https://img.shields.io/badge/image-ghcr.io-F2B441?style=for-the-badge&labelColor=0E1726&logo=docker&logoColor=E8ECF2)](https://github.com/TMHSDigital/subenum/pkgs/container/subenum)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/TMHSDigital/subenum?style=for-the-badge&label=scorecard&labelColor=0E1726&color=4CC9A0&logo=openssf&logoColor=E8ECF2)](https://scorecard.dev/viewer/?uri=github.com/TMHSDigital/subenum)
+[![OpenSSF Best Practices](https://img.shields.io/cii/level/17878?style=for-the-badge&label=best%20practices&labelColor=0E1726&color=4CC9A0&logo=openssf&logoColor=E8ECF2)](https://www.bestpractices.dev/projects/17878)
 
 <img src="docs/assets/badges.svg" alt="Linux, macOS, Windows, FreeBSD · one static binary · no API keys · GPL-3.0" width="626"/>
 

@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TUI: a **Follow Records** toggle, `-follow-records`; `-tui -follow-records` now fills it in instead of warning that the flag is ignored (#476).
 - `make lab-bench` (`tools/labbench`) scores a build against the lab zones, whose every name is known, and writes the table in the README and on the site's new Benchmark page. It fails on any false positive, and on a run whose lookups failed that still calls itself `complete`.
 - Website: new pages for reading the results, scanning in practice, finding more names, the terminal UI, troubleshooting, privacy (what leaves the machine in each mode), the benchmark, and comparison and limits; an `llms.txt` index for AI agents.
-- CI: an OpenSSF Scorecard workflow, behind a new README badge.
+- CI: an OpenSSF Scorecard workflow, behind a new README badge, and the OpenSSF Best Practices passing badge (project 17878).
 - Releases attach their build-provenance attestation as `subenum_<version>_provenance.intoto.jsonl`, so `gh attestation verify --bundle` can check an archive offline.
 
 ### Changed

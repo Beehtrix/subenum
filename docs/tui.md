@@ -12,7 +12,9 @@ subenum -tui
 
 No flags required. Fill in the form and press `ctrl+r` to start scanning. Last-used values are saved to `last.json` in your user config directory (`~/.config/subenum/` on Linux, `~/Library/Application Support/subenum/` on macOS, `%AppData%\subenum\` on Windows) and restored on next launch. Leaving a numeric field blank uses its built-in default.
 
-<img src="{{ '/assets/tui-form.png' | relative_url }}" alt="subenum interactive TUI: the scan form with domain, wordlist, resolver and pacing fields" width="640">
+<img src="{{ '/assets/tui-demo.gif' | relative_url }}" alt="The subenum terminal UI: a scan form prefilled from the command line, then a simulated scan filling in results with a progress bar, ending in the verdict line and each result's records" width="860" height="556" loading="lazy">
+
+Recorded with `subenum -tui -simulate -hit-rate 25 -rate 12 -w examples/sample_wordlist.txt example.com`, then `ctrl+r` and `v`.
 
 ## Form fields and their flags
 

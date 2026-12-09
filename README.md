@@ -473,7 +473,9 @@ subenum -tui
 
 No flags required. Fill in the form and press `ctrl+r` to start scanning; flags and a domain given with `-tui` fill the form first. Last-used values are restored on the next launch. `/` filters the results, `t` shows takeover candidates only, `v` shows records, and `s` saves.
 
-<img src="docs/assets/tui-form.png" alt="subenum interactive TUI" width="640"/>
+<img src="docs/assets/tui-demo.gif" alt="The subenum terminal UI: a scan form prefilled from the command line, then a simulated scan filling in results with a progress bar, ending in the verdict line complete, all 50 lookups got a definitive answer, and each result's records" width="860"/>
+
+<sub>Real recording: <code>subenum -tui -simulate -hit-rate 25 -rate 12 -w examples/sample_wordlist.txt example.com</code>, then <code>ctrl+r</code> and <code>v</code>. Simulated, so no DNS queries were sent.</sub>
 
 Every field and key: [Terminal UI](https://tmhsdigital.github.io/subenum/tui.html).
 
@@ -552,7 +554,7 @@ subenum/
 │   ├── data.go
 │   └── wordlist.txt            # Sample wordlist for the Docker examples (mounted at /data)
 ├── docs/                       # Source of the website (GitHub Pages), llms.txt included
-│   ├── assets/                 # Brand, CSS, JS, TUI screenshot, demo clip
+│   ├── assets/                 # Brand, CSS, JS, TUI screenshot and demo GIF, demo clip
 │   ├── _config.yml, _data/, _includes/, _layouts/, 404.html, search.json
 │   ├── ARCHITECTURE.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, DEVELOPER_GUIDE.md, ROADMAP.md
 │   ├── DOCUMENTATION_STRUCTURE.md  # Where each topic is documented (not published)

@@ -18,12 +18,12 @@ body_class: is-home
   </dl>
 
   <div class="rp-cover-main">
-    <h1 id="cover-h">Every DNS query, accounted&nbsp;for.</h1>
+    <h1 id="cover-h">Every DNS query, accounted&nbsp;for</h1>
     <p class="lede">subenum brute-forces subdomains from a wordlist, then tells you how much of the answer to trust. Each lookup is counted as resolved, NXDOMAIN, timeout or refused, and every run ends with a verdict a script can check.</p>
 
     <div class="rp-actions">
-      <a class="btn btn-primary" href="{{ repo_url }}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8l2.2 4.6 5 .7-3.6 3.5.9 5L8 12.2 3.5 14.6l.9-5L.8 6.1l5-.7z"/></svg>Star on GitHub</a>
-      <a class="btn" href="{{ '/start.html' | relative_url }}">Read the guide</a>
+      <a class="btn btn-primary" href="{{ '/start.html' | relative_url }}">Read the guide</a>
+      <a class="btn" href="{{ repo_url }}">Source on GitHub</a>
     </div>
 
     <div class="install" data-tabs>
@@ -49,7 +49,7 @@ body_class: is-home
 <section class="rp-sec" id="verdict" aria-labelledby="verdict-h">
   <div class="rp-num" aria-hidden="true">01<span>Verdict</span></div>
   <div class="rp-body">
-    <h2 id="verdict-h">A missing name is only news if the lookup got an answer.</h2>
+    <h2 id="verdict-h">A missing name is only news if the lookup got an answer</h2>
     <div class="rp-split">
       <div>
         <p>When resolvers time out, a wordlist scan doesn't fail loudly. It returns fewer names and looks finished. subenum keeps a ledger of every lookup and grades the run, so you know whether &ldquo;not found&rdquo; means <em>not there</em> or <em>not asked</em>.</p>
@@ -71,7 +71,7 @@ body_class: is-home
 <section class="rp-sec" id="evidence" aria-labelledby="evidence-h">
   <div class="rp-num" aria-hidden="true">02<span>Evidence</span></div>
   <div class="rp-body">
-    <h2 id="evidence-h">What you can rely on.</h2>
+    <h2 id="evidence-h">What you can check</h2>
     <p class="rp-lede">Each claim is a flag or a field you can check for yourself, not a promise in a README.</p>
     <table class="rp-table">
       <thead><tr><th scope="col">Claim</th><th scope="col">What it means</th><th scope="col">Check it</th></tr></thead>
@@ -97,7 +97,7 @@ body_class: is-home
       <figcaption>Exhibit A &middot; <code>subenum -simulate-zone</code>, lab 1 and lab 2</figcaption>
     </figure>
     <div>
-      <h2 id="exhibit-h">See it on a lab zone.</h2>
+      <h2 id="exhibit-h">See it on a lab zone</h2>
       <p>Two of the <a href="{{ '/labs.html' | relative_url }}">labs</a>, recorded as they run. Lab 1 lists each host with its records and flags a CNAME that points at a name nobody owns:</p>
       <pre class="rp-out"><code>blog.lab.example CNAME=ghost-lab.example.net <mark>TAKEOVER?=dangling</mark></code></pre>
       <p>In lab 2 every name resolves, so subenum reports the wildcard instead of thirty false hits; with <code>-force</code> it filters the wildcard's answers and keeps the three real hosts.</p>
@@ -109,7 +109,7 @@ body_class: is-home
 <section class="rp-sec" id="workflows" aria-labelledby="workflows-h">
   <div class="rp-num" aria-hidden="true">04<span>Workflows</span></div>
   <div class="rp-body">
-    <h2 id="workflows-h">Run it the way your work runs.</h2>
+    <h2 id="workflows-h">Common runs</h2>
     <div class="recipes" data-tabs>
       <div class="recipe-tabs" role="tablist" aria-label="Workflows">
         <button type="button" role="tab" id="r-tab-1" aria-controls="r-pane-1" aria-selected="true">First scan</button>
@@ -161,7 +161,7 @@ subenum -simulate-zone lab2 -force lab.example   # the three real hosts</code></
   <div class="rp-num" aria-hidden="true">05<span>Where it fits</span></div>
   <div class="rp-body rp-exhibit">
     <div>
-      <h2 id="fit-h">The active step, when you need to defend the result.</h2>
+      <h2 id="fit-h">The active step, when you need to defend the result</h2>
       <p><a href="https://github.com/projectdiscovery/subfinder">subfinder</a> covers passive sources. <a href="https://github.com/d3mondev/puredns">puredns</a>, <a href="https://github.com/projectdiscovery/shuffledns">shuffledns</a> and <a href="https://github.com/projectdiscovery/dnsx">dnsx</a> are built for raw mass resolution. subenum is the active brute-force step for when you need to defend the result: a single binary that shows its working.</p>
       <p>It also teaches. <code>-simulate</code> gives marked, reproducible output with no network traffic, and <code>-tui</code> puts every option in a form.</p>
       <p>It is scored, too. Every lab zone defines its names, so each run can be checked against the full answer: across seventeen scored runs, <a href="{{ '/benchmark.html' | relative_url }}">no false positives</a>, and no run whose lookups failed called itself complete. <a href="{{ '/comparison.html' | relative_url }}">Comparison and limits</a> says what other tools do better, and <a href="{{ '/privacy.html' | relative_url }}">Privacy</a> lists every destination a scan can reach.</p>
@@ -177,13 +177,8 @@ subenum -simulate-zone lab2 -force lab.example   # the three real hosts</code></
   <div class="rp-sec">
     <div class="rp-num" aria-hidden="true">06<span>Follow</span></div>
     <div class="rp-body">
-      <h2 id="follow-h">Keep it on your radar.</h2>
-      <p>Star the repository to keep it in your list. To hear when a new version ships, watch it for releases (on GitHub: Watch, then Custom, then Releases) or subscribe to the <a href="{{ repo_url }}/releases.atom">release feed</a>.</p>
-      <div class="rp-actions">
-        <a class="btn btn-primary" href="{{ repo_url }}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8l2.2 4.6 5 .7-3.6 3.5.9 5L8 12.2 3.5 14.6l.9-5L.8 6.1l5-.7z"/></svg>Star on GitHub</a>
-        <a class="btn" href="{{ repo_url }}/releases">Releases</a>
-        <a class="btn" href="{{ repo_url }}/discussions">Discussions</a>
-      </div>
+      <h2 id="follow-h">Follow releases</h2>
+      <p>New versions are announced on the <a href="{{ repo_url }}/releases">releases page</a> and its <a href="{{ repo_url }}/releases.atom">Atom feed</a>; on GitHub, Watch, then Custom, then Releases sends them to you. Questions go to <a href="{{ repo_url }}/discussions">Discussions</a>.</p>
       <dl class="rp-contribute">
         <div><dt>Contribute</dt><dd>Issues labelled <a href="{{ repo_url }}/labels/good%20first%20issue">good first issue</a> are scoped for a first pull request.</dd></div>
         <div><dt>Labs</dt><dd>Propose a new lab scenario in <a href="{{ repo_url }}/discussions">Discussions</a>.</dd></div>

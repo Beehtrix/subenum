@@ -88,9 +88,10 @@
   --text: #111214;
   --text-2: #45474c;
   --text-3: #62656b;
-  --accent: #1f4fd1;
-  --accent-hover: #173da6;
-  --accent-text: #1f4fd1;
+  /* The brand teal (#4CC9A0), darkened until white text on it passes AA. */
+  --accent: #14745a;
+  --accent-hover: #0f5e49;
+  --accent-text: #14745a;
   --on-accent: #ffffff;
   --code-bg: #f1f1ee;
 
@@ -116,10 +117,10 @@
   --text: #ecebe6;
   --text-2: #b4b5b9;
   --text-3: #8b8d93;
-  --accent: #8aa6ff;
-  --accent-hover: #a9bfff;
-  --accent-text: #9db4ff;
-  --on-accent: #0b1020;
+  --accent: #4cc9a0;
+  --accent-hover: #6fd8b5;
+  --accent-text: #5bd3ab;
+  --on-accent: #0e1726;
   --code-bg: #1a1b1e;
 
   --resolved: #5cc995;
@@ -602,9 +603,8 @@ kbd {
   font-family: var(--cond);
   font-size: clamp(2.6rem, 6.4vw, 5.6rem);
   font-weight: 700;
-  line-height: 0.94;
+  line-height: 0.98;
   letter-spacing: -0.02em;
-  text-transform: uppercase;
 }
 
 .lede {
@@ -728,9 +728,8 @@ pre.cmd code::before {
   font-family: var(--cond);
   font-size: clamp(2rem, 4vw, 2.9rem);
   font-weight: 700;
-  line-height: 1.02;
+  line-height: 1.05;
   letter-spacing: -0.01em;
-  text-transform: uppercase;
   text-wrap: balance;
 }
 
@@ -972,10 +971,10 @@ pre.cmd code::before {
   --text-3: #9a9ca2;
   --line: #34363b;
   --rule: #f3f3f0;
-  --accent: #8aa6ff;
-  --accent-hover: #a9bfff;
-  --accent-text: #9db4ff;
-  --on-accent: #0b1020;
+  --accent: #4cc9a0;
+  --accent-hover: #6fd8b5;
+  --accent-text: #5bd3ab;
+  --on-accent: #0e1726;
   --bg-sunk: #1a1b1e;
   background: #111214;
   color: var(--text);
@@ -1160,9 +1159,8 @@ pre.cmd code::before {
   font-family: var(--cond);
   font-size: clamp(2.3rem, 4.6vw, 3.2rem);
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.02;
   letter-spacing: -0.01em;
-  text-transform: uppercase;
   text-wrap: balance;
 }
 

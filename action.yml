@@ -166,7 +166,13 @@ runs:
           # Checksums and archive can be replaced together. Provenance binds
           # this exact archive to the repository's trusted release workflow.
           gh attestation verify "$dl/$archive" --repo TMHSDigital/subenum
-          if [ "$ext" = zip ]; then unzip -o -q "$dl/$archive" -d "$dl/x"; else mkdir -p "$dl/x" && tar -xzf "$dl/$archive" -C "$dl/x"; fi
+          # Windows runner images no longer ship unzip (#498). Git Bash's tar
+          # is GNU tar, which cannot read zip, so fall back to PowerShell;
+          # $dl comes from RUNNER_TEMP, a path pwsh understands as it is.
+          mkdir -p "$dl/x"
+          if [ "$ext" != zip ]; then tar -xzf "$dl/$archive" -C "$dl/x"
+          elif command -v unzip > /dev/null; then unzip -o -q "$dl/$archive" -d "$dl/x"
+          else ARCHIVE="$dl/$archive" DEST="$dl/x" pwsh -NoProfile -NonInteractive -Command 'Expand-Archive -LiteralPath $env:ARCHIVE -DestinationPath $env:DEST -Force'; fi
           find "$dl/x" -maxdepth 2 -name 'subenum*' -type f \( -name subenum -o -name subenum.exe \) -exec cp {} "$bin/" \;
         fi
         echo "$bin" >> "$GITHUB_PATH"

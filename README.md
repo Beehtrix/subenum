@@ -1,51 +1,23 @@
-<div align="center">
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
+  <img src="docs/assets/wordmark-light.svg" alt="subenum: every DNS query, accounted for" width="300">
+</picture></p>
 
-<img src="docs/assets/wordmark.svg" alt="subenum: every DNS query, accounted for" width="520"/>
+A missing subdomain is only news if the lookup got an answer. subenum brute-forces names from a wordlist, counts every lookup as resolved, NXDOMAIN, timeout or refused, and ends each run with a verdict a script can check: `complete`, `degraded` or `unreliable`.
 
-<br>
+[![build](https://img.shields.io/github/actions/workflow/status/TMHSDigital/subenum/go.yml?branch=main&label=build)](https://github.com/TMHSDigital/subenum/actions/workflows/go.yml)
+[![release](https://img.shields.io/github/v/release/TMHSDigital/subenum?label=release&color=F2B441)](https://github.com/TMHSDigital/subenum/releases)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/TMHSDigital/subenum?label=scorecard)](https://scorecard.dev/viewer/?uri=github.com/TMHSDigital/subenum)
 
-[![Build](https://img.shields.io/github/actions/workflow/status/TMHSDigital/subenum/go.yml?branch=main&style=for-the-badge&label=build&labelColor=0E1726&logo=githubactions&logoColor=E8ECF2)](https://github.com/TMHSDigital/subenum/actions)
-[![Release](https://img.shields.io/github/v/release/TMHSDigital/subenum?style=for-the-badge&label=release&labelColor=0E1726&color=F2B441&logo=github&logoColor=E8ECF2)](https://github.com/TMHSDigital/subenum/releases)
-[![Go Reference](https://img.shields.io/badge/go-reference-4CC9A0?style=for-the-badge&labelColor=0E1726&logo=go&logoColor=E8ECF2)](https://pkg.go.dev/github.com/TMHSDigital/subenum/pkg/subenum)
-[![Container image](https://img.shields.io/badge/image-ghcr.io-F2B441?style=for-the-badge&labelColor=0E1726&logo=docker&logoColor=E8ECF2)](https://github.com/TMHSDigital/subenum/pkgs/container/subenum)
-[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/TMHSDigital/subenum?style=for-the-badge&label=scorecard&labelColor=0E1726&color=4CC9A0&logo=openssf&logoColor=E8ECF2)](https://scorecard.dev/viewer/?uri=github.com/TMHSDigital/subenum)
-[![OpenSSF Best Practices](https://img.shields.io/cii/level/17878?style=for-the-badge&label=best%20practices&labelColor=0E1726&color=4CC9A0&logo=openssf&logoColor=E8ECF2)](https://www.bestpractices.dev/projects/17878)
+<img src="docs/assets/demo.svg" alt="subenum in a terminal: lab 1 lists six hosts with their records and flags blog.lab.example as a dangling CNAME takeover candidate; lab 2 detects a wildcard zone, and with -force keeps only the three real hosts" width="860">
 
-<img src="docs/assets/badges.svg" alt="Linux, macOS, Windows, FreeBSD · one static binary · no API keys · GPL-3.0" width="626"/>
+<sub>Recorded from the built-in labs, offline: <code>subenum -simulate-zone lab1 -type A,AAAA,CNAME -show-records lab.example</code>, then <code>subenum -simulate-zone lab2 lab.example</code> with and without <code>-force</code>.</sub>
 
-### Fast, concurrent subdomain enumeration that tells you how far to trust the result.
+One static binary for Linux, macOS, Windows and FreeBSD. No API keys. GPL-3.0. Scan only domains you own or have written permission to test.
 
-Point it at a domain. It brute-forces DNS across a worker pool and tells you which names resolve.<br>
-<sub>Built for pentesters, bug-bounty hunters, and operators doing authorized reconnaissance of their own infrastructure.</sub>
+[Website](https://tmhsdigital.github.io/subenum/) · [Install](#installation) · [Recipes](#recipes) · [Flags](#cli-flags) · [Labs](https://tmhsdigital.github.io/subenum/labs.html) · [Benchmark](#benchmark) · [MCP](#ai-agents-mcp) · [Changelog](CHANGELOG.md)
 
-<img src="docs/assets/highlights.svg" alt="Every query accounted for: each lookup classified, with a verdict CI can gate on (-stats). Wildcards fingerprinted, not reported: rotating CDN pools too, wildcard branches skipped (-force). A rate limit that holds on the wire: retries, record types and probes all count (-rate). Resolvers that cannot lie to you: every hit re-checked, resolvers hiding names benched (-r)." width="860"/>
-
-<img src="docs/assets/demo.svg" alt="subenum in a terminal: lab 1 lists six hosts with their records and flags blog.lab.example as a dangling CNAME takeover candidate; lab 2 detects a wildcard zone, and with -force keeps only the three real hosts" width="860"/>
-
-<sub>Real output from the built-in labs, no network needed: <code>subenum -simulate-zone lab1 -type A,AAAA,CNAME -show-records lab.example</code>, then <code>subenum -simulate-zone lab2 lab.example</code> with and without <code>-force</code>.</sub>
-
-**[Website](https://tmhsdigital.github.io/subenum/)** &nbsp;·&nbsp; [Quick Start](#quick-start) &nbsp;·&nbsp; [Install](#installation) &nbsp;·&nbsp; [Recipes](#recipes) &nbsp;·&nbsp; [Flags](#cli-flags) &nbsp;·&nbsp; [Benchmark](#benchmark) &nbsp;·&nbsp; [Labs](https://tmhsdigital.github.io/subenum/labs.html) &nbsp;·&nbsp; [MCP](#ai-agents-mcp) &nbsp;·&nbsp; [Changelog](./CHANGELOG.md)
-
-</div>
-
-> [!IMPORTANT]
-> **Authorized use only.** Only scan domains you own or have explicit written permission to test. Unauthorized scanning may violate applicable laws. Users are solely responsible for compliance with all applicable laws and regulations.
-
-<details>
-<summary><strong>Contents</strong></summary>
-
-<br>
-
-- [Quick Start](#quick-start) · [One result, start to finish](#one-result-start-to-finish) · [Why subenum](#why-subenum) · [Features](#features) · [How it works](#how-it-works)
-- [Installation](#installation) · [Recipes](#recipes)
-- [Configuration](#configuration): [CLI flags](#cli-flags) · [Defaults, completions and the man page](#defaults-completions-and-the-man-page) · [Exit codes](#exit-codes)
-- [Reading the results](#reading-the-results) · [Privacy](#privacy-what-leaves-the-machine) · [Benchmark](#benchmark) · [Limits](#limits) · [Troubleshooting](#troubleshooting)
-- [Other interfaces](#other-interfaces): [TUI](#interactive-tui) · [Go library](#go-library) · [AI agents (MCP)](#ai-agents-mcp)
-- [Development](#development)
-
-</details>
-
-## Quick Start
+## Quick start
 
 ```bash
 go install github.com/TMHSDigital/subenum@latest
@@ -599,7 +571,7 @@ subenum/
 ├── tools/
 │   ├── wordlist-gen.go, wordlist-gen_test.go, README.md
 │   ├── labbench/               # make lab-bench: scores the lab zones for the benchmark tables
-│   ├── demo-svg.py, highlights-svg.py  # Render the README demo and highlight SVGs
+│   ├── demo-svg.py                 # Renders the README demo SVG
 │   └── licenses/               # Release-time third-party licence notices
 ├── main.go                     # Entry point: calls internal/cli
 ├── action.yml                  # GitHub Action

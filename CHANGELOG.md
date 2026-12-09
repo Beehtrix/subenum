@@ -65,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-hosts` with `-dL` no longer walks the whole host list once per target: the names are sorted by target once, so a list of 200,000 names over 2,000 targets is split in about 11 ms instead of about 9 s of CPU before and between targets (#465).
 
 ### Security
-- Names and values that come from outside are checked before they are used or printed: owner names from a zone transfer and name server hosts from a delegation answer are kept only when they are host names; `-diff` baseline records only when their type is one subenum looks up and their value is printable; and a `-resume` state only for names under their target and in scope, with records and markers subenum writes (what is dropped is counted in one warning).
+- Names and values that come from outside are checked before they are used or printed: owner names from a zone transfer and name server hosts from a delegation answer are kept only when they are host names; `-diff` baseline records only when their type is one subenum looks up and their value is printable; and a `-resume` state only for names under their target and in scope, with records and markers subenum writes (what is dropped is counted in one warning). Advisories: [GHSA-228p-7hpj-fcm5](https://github.com/TMHSDigital/subenum/security/advisories/GHSA-228p-7hpj-fcm5), [GHSA-ghm4-87mp-r83w](https://github.com/TMHSDigital/subenum/security/advisories/GHSA-ghm4-87mp-r83w), [GHSA-65ff-q3rh-cv84](https://github.com/TMHSDigital/subenum/security/advisories/GHSA-65ff-q3rh-cv84), [GHSA-33f8-m45x-99vh](https://github.com/TMHSDigital/subenum/security/advisories/GHSA-33f8-m45x-99vh).
 
 ## [0.12.0] - 2026-11-29
 

@@ -1,21 +1,51 @@
-<p><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
-  <img src="docs/assets/wordmark-light.svg" alt="subenum: every DNS query, accounted for" width="300">
-</picture></p>
+<div align="center">
 
-A missing subdomain is only news if the lookup got an answer. subenum brute-forces names from a wordlist, counts every lookup as resolved, NXDOMAIN, timeout or refused, and ends each run with a verdict a script can check: `complete`, `degraded` or `unreliable`.
+<a href="https://tmhsdigital.github.io/subenum/"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
+  <img src="docs/assets/wordmark-light.svg" alt="subenum: every DNS query, accounted for" width="440">
+</picture></a>
+
+<br>
+
+**Subdomain enumeration that tells you how far to trust the result.**<br>
+Brute-forces DNS from a wordlist, counts every lookup, and grades each run `complete`, `degraded` or `unreliable`.<br>
+One static binary for Linux, macOS, Windows and FreeBSD. No API keys.
 
 [![build](https://img.shields.io/github/actions/workflow/status/TMHSDigital/subenum/go.yml?branch=main&label=build)](https://github.com/TMHSDigital/subenum/actions/workflows/go.yml)
 [![release](https://img.shields.io/github/v/release/TMHSDigital/subenum?label=release&color=F2B441)](https://github.com/TMHSDigital/subenum/releases)
+[![Go Reference](https://pkg.go.dev/badge/github.com/TMHSDigital/subenum/pkg/subenum.svg)](https://pkg.go.dev/github.com/TMHSDigital/subenum/pkg/subenum)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/TMHSDigital/subenum?label=scorecard)](https://scorecard.dev/viewer/?uri=github.com/TMHSDigital/subenum)
+[![OpenSSF Best Practices](https://img.shields.io/cii/level/17878?label=best%20practices)](https://www.bestpractices.dev/projects/17878)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+
+**[Website](https://tmhsdigital.github.io/subenum/)** · [Quick start](#quick-start) · [Why subenum](#why-subenum) · [Install](#installation) · [Recipes](#recipes) · [Flags](#cli-flags) · [Labs](https://tmhsdigital.github.io/subenum/labs.html) · [Benchmark](#benchmark) · [MCP](#ai-agents-mcp) · [Changelog](CHANGELOG.md)
+
+<br>
 
 <img src="docs/assets/demo.svg" alt="subenum in a terminal: lab 1 lists six hosts with their records and flags blog.lab.example as a dangling CNAME takeover candidate; lab 2 detects a wildcard zone, and with -force keeps only the three real hosts" width="860">
 
-<sub>Recorded from the built-in labs, offline: <code>subenum -simulate-zone lab1 -type A,AAAA,CNAME -show-records lab.example</code>, then <code>subenum -simulate-zone lab2 lab.example</code> with and without <code>-force</code>.</sub>
+<sub>Real output from the built-in labs, no network needed: <code>subenum -simulate-zone lab1 -type A,AAAA,CNAME -show-records lab.example</code>, then <code>subenum -simulate-zone lab2 lab.example</code> with and without <code>-force</code>.</sub>
 
-One static binary for Linux, macOS, Windows and FreeBSD. No API keys. GPL-3.0. Scan only domains you own or have written permission to test.
+</div>
 
-[Website](https://tmhsdigital.github.io/subenum/) · [Install](#installation) · [Recipes](#recipes) · [Flags](#cli-flags) · [Labs](https://tmhsdigital.github.io/subenum/labs.html) · [Benchmark](#benchmark) · [MCP](#ai-agents-mcp) · [Changelog](CHANGELOG.md)
+A missing subdomain is only news if the lookup got an answer. When resolvers time out, an ordinary wordlist scan returns fewer names and still looks finished. subenum keeps count of every lookup, writes the verdict where a script can check it, and stops itself when the resolver is the problem. Built for pentesters, bug-bounty hunters and operators mapping their own infrastructure.
+
+> [!IMPORTANT]
+> **Authorized use only.** Scan only domains you own or have explicit written permission to test. Unauthorized scanning may break the law where you are, and you are responsible for complying with it.
+
+<details>
+<summary><strong>Contents</strong></summary>
+
+<br>
+
+- [Quick start](#quick-start) · [Why subenum](#why-subenum) · [One result, start to finish](#one-result-start-to-finish) · [Features](#features) · [How it works](#how-it-works)
+- [Installation](#installation) · [Recipes](#recipes)
+- [Configuration](#configuration): [CLI flags](#cli-flags) · [Defaults, completions and the man page](#defaults-completions-and-the-man-page) · [Exit codes](#exit-codes)
+- [Reading the results](#reading-the-results) · [Privacy](#privacy-what-leaves-the-machine) · [Benchmark](#benchmark) · [Limits](#limits) · [Troubleshooting](#troubleshooting)
+- [Other interfaces](#other-interfaces): [Terminal UI](#interactive-tui) · [Go library](#go-library) · [AI agents (MCP)](#ai-agents-mcp)
+- [Development](#development)
+
+</details>
 
 ## Quick start
 
@@ -34,29 +64,77 @@ subenum -simulate -hit-rate 20 example.com              # synthetic results, zer
 subenum -tui
 ```
 
+## Why subenum
+
+- **Every query accounted for.** Each lookup is counted as resolved, NXDOMAIN, timeout, refused or other. `-stats` writes the counts and a verdict a script or CI job can gate on, and the scan stops itself when more than 20% of lookups fail, naming the resolver as the problem.
+- **Wildcards fingerprinted, not reported.** A wildcard zone answers every name, so a naive scan returns the whole wordlist. subenum probes the zone first, learns what the wildcard returns (rotating CDN pools included), refuses to scan without `-force`, and then drops every answer that matches.
+- **A rate limit that holds on the wire.** `-rate` counts packets, retries, every record type and wildcard probes included, so the number in your rules of engagement is the number you send. `-exclude` names are never queried at all.
+- **Resolvers that cannot quietly lie.** `-r resolvers.txt` spreads the load over a pool and re-checks every hit on the resolver you trust. A pool resolver that hides names that exist is caught by canary lookups and benched.
+- **Takeover and leak hints in the same pass.** Dangling CNAME, NS, SRV and HTTPS records are marked, as are private addresses published in public DNS, with SARIF output for GitHub code scanning.
+- **Learn it on DNS you own.** Eleven [labs](https://tmhsdigital.github.io/subenum/labs.html) serve known zones from `127.0.0.1` to the same resolver code a real scan runs, so you can see each failure mode before you meet it.
+
+### Same resolver, two runs
+
+Lab 3's resolver refuses queries past 40 a second, as many public resolvers do. A burst scan gets half the names back and would look finished. subenum calls it what it is:
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>100 workers, no limit</b><br><sub><code>subenum -simulate-zone lab3 -t 100 -stats run.json lab.example</code></sub></td>
+<td width="50%" valign="top"><b>The same resolver, paced</b><br><sub><code>subenum -simulate-zone lab3 -rate 30 -stats run.json lab.example</code></sub></td>
+</tr>
+<tr>
+<td valign="top">
+
+```text
+mail.lab.example
+www.lab.example
+Scan complete for lab.example
+  resolved:  2
+  nxdomain:  5
+  timeout:   0
+  refused:   23
+  other:     0
+```
+
+<code>unreliable</code>: 23 of 30 lookups failed (timeout 0, refused 23, other 0)
+
+</td>
+<td valign="top">
+
+```text
+mail.lab.example
+api.lab.example
+www.lab.example
+test.lab.example
+Scan complete for lab.example
+  resolved:  4
+  nxdomain:  26
+  timeout:   0
+  refused:   0
+  other:     0
+```
+
+<code>complete</code>: all 30 lookups got a definitive answer
+
+</td>
+</tr>
+</table>
+
+<sub>Real output, offline; the lab banner and the zero wildcard line are left out, and the verdict lines are <code>.verdict</code> and <code>.reason</code> from <code>run.json</code>. Which two names survive the burst changes from run to run.</sub>
+
 ## One result, start to finish
 
 `blog.lab.example` from lab 1, as `subenum -simulate-zone lab1 -type A,AAAA,CNAME -show-records -stats run.json lab.example` reports it:
 
 | Step | What happened |
 | :--- | :--- |
-| Proposed | `blog` came from the wordlist, after `-exclude` and dedupe. It could as well have come from `-ct`, `-axfr`, `-permute` or another [source](https://tmhsdigital.github.io/subenum/discovery.html). |
-| Looked up | `A` and `AAAA` found no address. `CNAME` answered `ghost-lab.example.net`. Each outcome was counted for the report. |
-| Checked | The alias target was looked up on the trusted resolver: NXDOMAIN. Nobody owns that name. |
-| Marked | `blog.lab.example CNAME=ghost-lab.example.net TAKEOVER?=dangling`, a DNS-only [takeover hint](https://tmhsdigital.github.io/subenum/results.html#subdomain-takeover-hints) to verify by hand. |
-| Graded | `run.json` says `"verdict": "complete"`, `"reason": "all 30 lookups got a definitive answer"`. A name the wordlist held and the scan did not report does not exist. |
+| **Proposed** | `blog` came from the wordlist, after `-exclude` and dedupe. It could as well have come from `-ct`, `-axfr`, `-permute` or another [source](https://tmhsdigital.github.io/subenum/discovery.html). |
+| **Looked up** | `A` and `AAAA` found no address. `CNAME` answered `ghost-lab.example.net`. Each outcome was counted for the report. |
+| **Checked** | The alias target was looked up on the trusted resolver: NXDOMAIN. Nobody owns that name. |
+| **Marked** | `blog.lab.example CNAME=ghost-lab.example.net TAKEOVER?=dangling`, a DNS-only [takeover hint](https://tmhsdigital.github.io/subenum/results.html#subdomain-takeover-hints) to verify by hand. |
+| **Graded** | `run.json` says `"verdict": "complete"`, `"reason": "all 30 lookups got a definitive answer"`. A name the wordlist held and the scan did not report does not exist. |
 
-## What it does that a resolver loop does not
-
-When resolvers time out, a wordlist scan doesn't fail loudly. It returns fewer names and looks finished. subenum counts every lookup as resolved, NXDOMAIN, timeout, refused or other, writes the count and a verdict to `-stats`, and stops itself when more than 20% of lookups fail, naming the resolver as the problem.
-
-A wildcard zone answers every name, so a naive scan reports the whole wordlist. subenum probes the zone first, learns what the wildcard returns (rotating CDN pools included), refuses to scan unless you pass `-force`, and then drops every result that matches.
-
-`-rate` caps packets on the wire, retries, every record type and wildcard probes included, so the number in your rules of engagement is the number you send. `-exclude` names are never queried at all.
-
-`-r resolvers.txt` spreads the load over many resolvers and re-checks every hit on the one you trust (`-dns-server`). A pool resolver that hides names that exist is caught by canary lookups and taken out of rotation.
-
-And it can be taught without touching anyone's DNS: eleven [labs](https://tmhsdigital.github.io/subenum/labs.html) serve known zones from `127.0.0.1` to the same resolver code a real scan runs.
+### Where it fits
 
 Other tools are better at other parts of the job:
 
@@ -68,17 +146,17 @@ Other tools are better at other parts of the job:
 
 Tool by tool: [Comparison and limits](https://tmhsdigital.github.io/subenum/comparison.html).
 
-### Features
+## Features
 
 | Area | Flags and formats |
 | :--- | :--- |
-| Candidates | Bundled top-5000 wordlist or your own (`-w`, repeatable) · keyless passive sources: Certificate Transparency (crt.sh, Cert Spotter) and the Wayback Machine (`-sources`, `-ct`) · zone transfers (`-axfr`) and NSEC walking (`-nsec-walk`) · service names (`-srv`) · names that found records point at (`-follow-records`) · reverse DNS of the addresses found (`-ptr`) · a host list instead of a wordlist (`-hosts`) · permutations (`-permute`) · recursion (`-recursive`, `-depth`) |
-| Resolution | Worker pool (`-t`) · UDP with TCP fallback, DNS over TLS, DNS over HTTPS · resolver pools with benching, canaries and re-validation (`-r`) · `A`, `AAAA`, `CNAME`, `NS`, `MX`, `TXT`, `SRV` and `HTTPS` records (`-type`) |
-| Pacing and scope | Wire-level rate limit (`-rate`, `-rate-per-resolver`) that backs off under load (`-auto-rate`) · query and time budgets (`-max-queries`, `-max-duration`) · exclusions (`-exclude`) · `-dry-run` to see the plan first |
-| Accounting | Multi-probe wildcard fingerprinting · per-outcome counts and a verdict (`-stats`) · the 20% reliability guard · retry of names that failed (`-retry-inconclusive`) · resumable runs (`-resume`) |
-| Findings | Dangling CNAME, NS, SRV and HTTPS takeover hints, with a provider list you can extend · internal addresses in public DNS · SARIF for GitHub code scanning (`-sarif`) |
-| Output | `text`, `json`, streaming `jsonl`, `csv` · bare names for pipes (`-silent`) · `-diff` monitoring and a GitHub Action · terminal UI · Go library · MCP server |
-| Labs | `-simulate` with zero network I/O · scenario zones on a local DNS server (`-simulate-zone`), with [eleven exercises](https://tmhsdigital.github.io/subenum/labs.html) |
+| **Candidates** | Bundled top-5000 wordlist or your own (`-w`, repeatable) · keyless passive sources: Certificate Transparency (crt.sh, Cert Spotter) and the Wayback Machine (`-sources`, `-ct`) · zone transfers (`-axfr`) and NSEC walking (`-nsec-walk`) · service names (`-srv`) · names that found records point at (`-follow-records`) · reverse DNS of the addresses found (`-ptr`) · a host list instead of a wordlist (`-hosts`) · permutations (`-permute`) · recursion (`-recursive`, `-depth`) |
+| **Resolution** | Worker pool (`-t`) · UDP with TCP fallback, DNS over TLS, DNS over HTTPS · resolver pools with benching, canaries and re-validation (`-r`) · `A`, `AAAA`, `CNAME`, `NS`, `MX`, `TXT`, `SRV` and `HTTPS` records (`-type`) |
+| **Pacing and scope** | Wire-level rate limit (`-rate`, `-rate-per-resolver`) that backs off under load (`-auto-rate`) · query and time budgets (`-max-queries`, `-max-duration`) · exclusions (`-exclude`) · `-dry-run` to see the plan first |
+| **Accounting** | Multi-probe wildcard fingerprinting · per-outcome counts and a verdict (`-stats`) · the 20% reliability guard · retry of names that failed (`-retry-inconclusive`) · resumable runs (`-resume`) |
+| **Findings** | Dangling CNAME, NS, SRV and HTTPS takeover hints, with a provider list you can extend · internal addresses in public DNS · SARIF for GitHub code scanning (`-sarif`) |
+| **Output** | `text`, `json`, streaming `jsonl`, `csv` · bare names for pipes (`-silent`) · `-diff` monitoring and a GitHub Action · terminal UI · Go library · MCP server |
+| **Labs** | `-simulate` with zero network I/O · scenario zones on a local DNS server (`-simulate-zone`), with [eleven exercises](https://tmhsdigital.github.io/subenum/labs.html) |
 
 ## How it works
 

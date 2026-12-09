@@ -183,7 +183,7 @@ subenum/
 ├── tools/
 │   ├── wordlist-gen.go         # Custom wordlist generator utility
 │   ├── wordlist-gen_test.go    # Generator tests
-│   ├── demo-svg.py, highlights-svg.py  # Render the README demo and highlight SVGs
+│   ├── demo-svg.py                 # Renders the README demo SVG
 │   ├── licenses/               # THIRD_PARTY_LICENSES generator, run at release time
 │   └── README.md               # Wordlist generator docs
 ├── .gitattributes              # Line-ending normalization rules

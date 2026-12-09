@@ -142,16 +142,11 @@ e1 = render(scene1, 0.0, 10.5, False, "a")
 e2 = render(scene2, 11.0, T - 0.01, True, "b")
 assert e1 < 10.5 and e2 < T - 1.5, (e1, e2)
 
-dots = "".join(
-    f'<circle cx="{24 + i * 18}" cy="18" r="5.5" fill="{c}"/>'
-    for i, c in enumerate(["#F47C7C", AMBER, GREEN]))
-
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="subenum in a terminal. Lab 1: six hosts resolve with their A, AAAA and CNAME records, blog.lab.example is flagged as a dangling-CNAME takeover candidate, and the tally shows 6 resolved and 24 nxdomain. Lab 2: every name resolves, so subenum reports a wildcard and refuses; with -force it fingerprints the wildcard, keeps www, intranet and portal, and filters 27 wildcard answers.">
 <defs>{"".join(clips)}</defs>
 <rect width="{W}" height="{H}" rx="12" fill="{BG}"/>
 <path d="M0 12a12 12 0 0 1 12-12h{W - 24}a12 12 0 0 1 12 12v24H0z" fill="{BAR}"/>
-{dots}
-<text x="{W / 2}" y="22" text-anchor="middle" fill="{DIM}" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600">subenum · lab mode, no traffic leaves the machine</text>
+<text x="20" y="22" fill="{DIM}" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600">subenum · lab mode, no traffic leaves the machine</text>
 <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="{FS}">
 {chr(10).join(out)}
 </g>

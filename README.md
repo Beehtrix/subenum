@@ -203,6 +203,10 @@ cosign verify-blob --bundle checksums.txt.sigstore.json \
 
 # 3. Or check the build provenance with the GitHub CLI.
 gh attestation verify subenum_<version>_linux_amd64.tar.gz --owner TMHSDigital
+
+# 3b. The same, offline, against the provenance attached to the release (releases after v0.13.0).
+gh attestation verify subenum_<version>_linux_amd64.tar.gz --owner TMHSDigital \
+  --bundle subenum_<version>_provenance.intoto.jsonl
 ```
 
 Releases up to v0.8.0 shipped bare binaries with one `.sha256` file each.

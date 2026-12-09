@@ -15,6 +15,10 @@ on:
 env:
   GORELEASER_VERSION: v2.20.2
 
+# Read-only by default; each job names the few permissions it needs.
+permissions:
+  contents: read
+
 jobs:
   # Two legs: "minimum" proves the go.mod floor (1.26.0) still builds and
   # passes; "stable" is the toolchain releases are built with, and is where
@@ -597,10 +601,6 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-      # Needed to start the GitHub Pages rebuild after the release is public
-      # (#370). Pages cannot be started by the release event itself, because
-      # GITHUB_TOKEN events do not trigger other workflows.
-      actions: write
 
     steps:
     # GoReleaser and gh take the token from the environment, so the checkout
@@ -659,12 +659,28 @@ jobs:
         done
 
     - name: Attest build provenance
+      id: provenance
       uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
       with:
         subject-path: |
           dist/*.tar.gz
           dist/*.zip
           dist/checksums.txt
+
+    # The attestation also ships as a release asset, so it can be checked
+    # offline (gh attestation verify --bundle) and so OpenSSF Scorecard's
+    # Signed-Releases check, which looks for an *.intoto.jsonl asset, finds
+    # the provenance the release already has.
+    - name: Attach provenance to the release
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        asset="${RUNNER_TEMP}/subenum_${GITHUB_REF_NAME#v}_provenance.intoto.jsonl"
+        cp "${BUNDLE}" "${asset}"
+        gh release upload "${GITHUB_REF_NAME}" "${asset}" --repo "${GITHUB_REPOSITORY}" --clobber
 
     # Flipping draft to false is the moment the release becomes public.
     - name: Publish release
@@ -707,38 +723,6 @@ jobs:
         done
         echo "could not push the manifests to main" >&2
         exit 1
-
-    # pages.yml has a `release: published` trigger, but GitHub does not start a
-    # workflow for an event caused by GITHUB_TOKEN, so a GoReleaser publish
-    # never fires it (#370). Start the rebuild directly. It checks out main and
-    # the header reads the latest release from the Pages metadata, so the site
-    # shows the tag that was just published. The release is already public
-    # here and publish-image needs this job, so a failed rebuild is a warning,
-    # not a failed release; rerun pages.yml by hand if it happens.
-    - name: Rebuild GitHub Pages
-      continue-on-error: true
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      shell: bash
-      run: |
-        set -euo pipefail
-        before=$(date -u -d '10 seconds ago' +%Y-%m-%dT%H:%M:%SZ)
-        gh workflow run "GitHub Pages" --repo "${GITHUB_REPOSITORY}" --ref main
-        run_id=""
-        for _ in $(seq 1 10); do
-          run_id=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow "GitHub Pages" \
-            --event workflow_dispatch --limit 10 --json databaseId,createdAt \
-            | jq -r --arg before "$before" '[.[] | select(.createdAt > $before)][0].databaseId // empty')
-          if [ -n "${run_id}" ]; then
-            break
-          fi
-          sleep 3
-        done
-        if [ -z "${run_id}" ]; then
-          echo "GitHub Pages workflow run did not start" >&2
-          exit 1
-        fi
-        gh run watch "${run_id}" --repo "${GITHUB_REPOSITORY}" --exit-status
 
   # Publishes a multi-arch image to GHCR once the release itself is public
   # (#40). The Dockerfile cross-compiles in a build-platform builder stage, so

@@ -18,8 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `make lab-bench` (`tools/labbench`) scores a build against the lab zones, whose every name is known, and writes the table in the README and on the site's new Benchmark page. It fails on any false positive, and on a run whose lookups failed that still calls itself `complete`.
 - Website: new pages for reading the results, scanning in practice, finding more names, the terminal UI, troubleshooting, privacy (what leaves the machine in each mode), the benchmark, and comparison and limits; an `llms.txt` index for AI agents.
 - CI: an OpenSSF Scorecard workflow, behind a new README badge.
+- Releases attach their build-provenance attestation as `subenum_<version>_provenance.intoto.jsonl`, so `gh attestation verify --bundle` can check an archive offline.
 
 ### Changed
+- CI: every workflow's token is read-only unless a job asks for more, and the release job no longer needs `actions: write`: the Pages workflow rebuilds the site itself when a release tag's Go run finishes, instead of the release job starting it.
 - `-diff`'s removed-name check subtracts the names the `-ptr` pass tested from the `-max-queries` budget; the report's new `ptr_processed` gives that count (#495).
 - The README is shorter: a one-line table of every flag, recipes, a worked example, and short privacy, benchmark, limits and troubleshooting sections. The full reference for wordlists, resuming, passive sources, zone transfers, permutations, takeover hints and the TUI moved to the website.
 - `-max-queries` is one budget per target on the command line and in the TUI (**Max Names**), as it already was in the library and the MCP server: the `-permute` pass and the names the `-ptr` pass tests get what the passes before them left, where each pass used to get the full number. A pass with nothing left reports its candidates as skipped by the cap, so the target is `degraded`. `-ptr` still looks up at most `-max-queries` addresses, and `-nsec-walk` still sends at most that many queries, on their own. Raise `-max-queries` if you relied on the per-pass meaning (#478).

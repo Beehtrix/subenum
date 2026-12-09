@@ -7,8 +7,12 @@ name: GitHub Pages
 #
 # The `release` trigger below only fires for a release published outside the
 # release workflow. GoReleaser publishes with GITHUB_TOKEN, and GitHub does not
-# start a workflow for an event caused by that token, so go.yml starts this
-# workflow directly after the release is public (#370).
+# start a workflow for an event caused by that token (#370), so the
+# `workflow_run` trigger rebuilds the site when the Go workflow of a v* tag
+# finishes, once the release is public. It runs on main, like every trigger
+# here, and checks out main, never the triggering run's code. (go.yml used to
+# start this workflow itself, which needed `actions: write` in its release
+# job; OpenSSF Scorecard counts that against the token permissions.)
 on:
   push:
     branches:
@@ -19,6 +23,10 @@ on:
       - ".github/scripts/check-links.py"
   release:
     types: [published]
+  workflow_run:
+    workflows: ["Go"]
+    types: [completed]
+    branches: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +39,12 @@ concurrency:
 jobs:
   build:
     timeout-minutes: 15
+    # A workflow_run rebuild is only for a release tag's Go run; the branch
+    # filter above already says so, and this keeps it so if that filter
+    # ever matches a branch.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

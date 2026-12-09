@@ -9,6 +9,10 @@ on:
     # Run every Monday at 06:00 UTC
     - cron: '0 6 * * 1'
 
+# Read-only by default; the job below adds only what CodeQL needs.
+permissions:
+  contents: read
+
 jobs:
   analyze:
     timeout-minutes: 20

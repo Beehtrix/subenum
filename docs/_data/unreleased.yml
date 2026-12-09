@@ -11,6 +11,4 @@ values: []
 # action.yml inputs and outputs
 action: []
 # pkg/subenum identifiers
-library:
-  - ServiceNames
-  - PTR
+library: []

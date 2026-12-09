@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
 ### Added
 - `subenum mcp`: `lab_scan` takes `zone_transfer` and `nsec_walk`, so an agent can practise Labs 7 and 8, and under `-axfr` `scan` takes `nsec_walk` too, walking a plain-NSEC zone before the scan. The walk is paced by `-rate`, its queries come out of `max_queries`, and the report's new `nsec_walk` gives the names it listed, the queries sent and why it stopped (#475).
 - `subenum mcp`: `scan` and `lab_scan` take `follow_records` and `srv`, the command line's `-follow-records` and `-srv`, within `max_queries`; `srv` needs `SRV` in `types` (#476).
@@ -540,7 +542,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS resolution with configurable timeout
 - Command-line flags for wordlist, concurrency, and timeout
 
-[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/TMHSDigital/subenum/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/TMHSDigital/subenum/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/TMHSDigital/subenum/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/TMHSDigital/subenum/compare/v0.10.0...v0.11.0

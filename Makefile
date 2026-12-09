@@ -1,4 +1,4 @@
-.PHONY: all build test test-short bench docs-flags clean lint tidy tui run run-verbose run-custom require-domain \
+.PHONY: all build test test-short bench lab-bench docs-flags clean lint tidy tui run run-verbose run-custom require-domain \
 	simulate simulate-verbose simulate-custom wordlist wordlist-gen docker-build docker-run docker-simulate help
 
 # Default Go parameters
@@ -51,6 +51,13 @@ docs-flags:
 # linear in wordlist size (#49).
 bench:
 	$(GOTEST) ./internal/scan -run '^$$' -bench BenchmarkRun1M -benchtime 1x
+
+# Score a fresh build against the lab zones, where every right answer is
+# known, and rewrite the table in README.md and docs/benchmark.md. Fails on a
+# false positive or on a failing run that calls itself complete. Lab mode
+# sends no traffic off the machine.
+lab-bench: build
+	$(GOCMD) run ./tools/labbench -bin ./$(BINARY_NAME) -write
 
 clean:
 	$(GOCLEAN)
@@ -129,6 +136,7 @@ help:
 	@echo "  make test             - Run all tests (CI also uses -race -shuffle=on)"
 	@echo "  make test-short       - Run short tests"
 	@echo "  make bench            - Dispatcher benchmark on a 1M-entry simulated scan"
+	@echo "  make lab-bench        - Score the lab zones and update the benchmark tables"
 	@echo "  make docs-flags       - Regenerate docs/_includes/flags.md from the CLI flags"
 	@echo "  make clean            - Clean build artifacts"
 	@echo "  make lint             - Run linter"

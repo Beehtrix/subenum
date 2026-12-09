@@ -10,22 +10,42 @@
       url: /cli.html
     - title: Output fields
       url: /output.html
+    - title: Reading the results
+      url: /results.html
+    - title: Troubleshooting
+      url: /troubleshooting.html
 
 - section: Guides
   footer: true
   pages:
+    - title: Scanning in practice
+      url: /scanning.html
+    - title: Finding more names
+      url: /discovery.html
     - title: Pipelines
       url: /pipelines.html
     - title: Monitoring
       url: /monitoring.html
     - title: Labs
       url: /labs.html
+    - title: Terminal UI
+      url: /tui.html
     - title: Docker
       url: /docker.html
     - title: Go library
       url: /library.html
     - title: AI agents (MCP)
       url: /mcp.html
+
+- section: Trust
+  footer: true
+  pages:
+    - title: Benchmark
+      url: /benchmark.html
+    - title: Comparison and limits
+      url: /comparison.html
+    - title: Privacy
+      url: /privacy.html
 
 - section: Internals
   pages:

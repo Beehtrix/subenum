@@ -1,0 +1,48 @@
+---
+layout: default
+title: Terminal UI
+description: The form-driven terminal interface, its fields and keys.
+---
+
+# Terminal UI
+
+```bash
+subenum -tui
+```
+
+No flags required. Fill in the form and press `ctrl+r` to start scanning. Last-used values are saved to `last.json` in your user config directory (`~/.config/subenum/` on Linux, `~/Library/Application Support/subenum/` on macOS, `%AppData%\subenum\` on Windows) and restored on next launch. Leaving a numeric field blank uses its built-in default.
+
+<img src="{{ '/assets/tui-form.png' | relative_url }}" alt="subenum interactive TUI: the scan form with domain, wordlist, resolver and pacing fields" width="640">
+
+## Form fields and their flags
+
+Flags and a domain given with `-tui` fill the form, so a prepared command line opens ready to run: `subenum -tui example.com -w big.txt -r resolvers.txt`. The form takes one wordlist (the first `-w`), `-exclude-file` patterns are added to the **Exclude** field, and `-tui` warns about flags it has no field for (such as `-sarif`, `-inconclusive` or `-show-records`) on the form itself as well as on stderr, except `-simulate-zone`: lab mode is rejected with exit 2 before the TUI opens. Run labs without `-tui`.
+
+- **Wordlist is optional:** leave the field empty to scan with the bundled top-5000 list, as a missing `-w` does on the command line.
+- **Resolver Pool** and **Rate/Resolver** are `-r` and `-rate-per-resolver`; the pool is not used with Simulate on.
+- **Auto Rate**, **Max Duration** (blank for none, or a duration such as `20m`) and **Retry Inconclusive** are `-auto-rate`, `-max-duration` and `-retry-inconclusive`.
+- **Sources** takes what `-sources` does (any of `ct`, `wayback` and `certspotter`; `-ct` fills in `ct`): the sources are asked while the wordlist loads, their names are scanned with the wordlist's, and a source that fails is a warning on the scan screen, not a failed scan; they are not asked with Simulate on.
+- **Permute** is `-permute`: when the scan finishes, a second pass scans permutations of the names found, and its results are marked on the scan screen.
+- **Zone Transfer** and **NSEC Walk** are `-axfr` and `-nsec-walk`: before the scan, the domain's name servers are asked for a zone transfer, and a zone signed with plain NSEC is walked, while the wordlist loads; their names are scanned with the wordlist's, the scan screen says what each gave (and warns about a server that allows transfers or a walkable zone), and neither runs with Simulate on.
+- **Follow Records** is `-follow-records`: the names under the domain that a found name's CNAME, MX, NS or HTTPS records point at are looked up too.
+- **Service Names** is `-srv`: the built-in service names are looked up after the wordlist's, and it needs `SRV` in **Record Types**.
+- **PTR Lookups** is `-ptr`: after the scan and any permutation pass, the PTR records of the public addresses found are looked up and the names under the domain they give are tested, within what the scan left of **Max Names**; it needs `A` or `AAAA` in **Record Types**, its results are marked on the scan screen, and it sends nothing with Simulate on.
+- **Stats File** is `-stats`: when the scan ends, the run-quality report the CLI writes is saved there, zone transfer and NSEC walk fields included.
+
+With any of the discovery fields set, the results file says what proposed each name, as the CLI's does.
+
+## Keys
+
+| Key | Action |
+| :--- | :--- |
+| `tab` / `shift+tab` / `↑` `↓` | Navigate fields |
+| `space` | Toggle Simulate, Recursive, Permute, Zone Transfer, NSEC Walk, Follow Records, Service Names, PTR Lookups, Auto Rate, Force, No Abort or Retry Inconclusive |
+| `ctrl+r` | Start scan |
+| `ctrl+c` | Abort a running scan; quit the form or a finished scan |
+| `r` | New scan - restores last-used values |
+| `q` | Quit after scan completes |
+| `/` | Filter the results by name (during or after a scan); `enter` keeps the filter, `esc` clears it. While typing, every key but `ctrl+c` goes to the filter |
+| `t` | Show takeover candidates only (toggle) |
+| `v` | Show each result's records under it (toggle) |
+| `s` | Save the results after the scan: type a path and press `enter` (`esc` cancels). An existing file requires a second `enter` to confirm overwriting. The extension picks the format (`.txt`, `.json`, `.jsonl`, `.csv`; otherwise the form's Format), and with a filter on only the results it shows are saved |
+| `esc` | Clear the filter |

@@ -1617,7 +1617,7 @@ pre code {
 
 .footer-inner {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 2fr) repeat(5, minmax(0, 1fr));
   gap: 32px;
   max-width: var(--wrap);
   margin: 0 auto;

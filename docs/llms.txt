@@ -1,0 +1,34 @@
+# subenum
+
+> Fast, concurrent subdomain enumeration that tells you how far to trust the result. One static Go binary (Linux, macOS, Windows, FreeBSD), no API keys, GPL-3.0. It brute-forces DNS across a worker pool, classifies every lookup (resolved, nxdomain, timeout, refused, other), filters wildcard answers, enforces a wire-level rate limit, and grades each run complete, degraded or unreliable. It also ships a terminal UI, a Go library (pkg/subenum), a GitHub Action and an MCP server (`subenum mcp`). Use it only against domains you own or are authorized to test.
+
+Key facts for agents:
+
+- `subenum -simulate-zone lab1 lab.example` runs a built-in lab offline (DNS server on 127.0.0.1); `-simulate` sends nothing at all. Use these for demos and tests.
+- A real scan sends DNS queries to `-dns-server` (default 8.8.8.8:53). `-rate <qps>` caps every packet; `-exclude` names are never queried.
+- `-format jsonl` streams one result per line and ends with the run-quality report (`"type":"summary"`, with `verdict` and `reason`). `-stats run.json` writes the report to a file.
+- Exit codes: 0 success, 1 failure, 2 usage error, 3 some `-dL` targets failed, 4 `-diff` found changes, 130/143 interrupted (resume with `-resume subenum-resume.json`).
+- `subenum mcp -allow example.com` serves the tools `lab_scan`, `scan` (allow-listed domains only), `explain_stats` and `diff` over stdio.
+
+## Docs
+
+- [Getting started](https://tmhsdigital.github.io/subenum/start.html): install, a first scan, reading the verdict
+- [CLI reference](https://tmhsdigital.github.io/subenum/cli.html): every flag, exit codes, config file and SUBENUM_* variables
+- [Output fields](https://tmhsdigital.github.io/subenum/output.html): JSON, JSONL and CSV result fields and the -stats report, with JSON Schemas
+- [Reading the results](https://tmhsdigital.github.io/subenum/results.html): verdicts, wildcards, takeover hints, internal addresses
+- [Scanning in practice](https://tmhsdigital.github.io/subenum/scanning.html): wordlists, DoT and DoH, many targets, resuming
+- [Finding more names](https://tmhsdigital.github.io/subenum/discovery.html): Certificate Transparency, Wayback, zone transfers, NSEC walks, permutations
+- [Pipelines](https://tmhsdigital.github.io/subenum/pipelines.html): chaining with dnsx, httpx and nuclei; gating on the verdict
+- [Monitoring](https://tmhsdigital.github.io/subenum/monitoring.html): -diff, the GitHub Action, SARIF alerts
+- [AI agents (MCP)](https://tmhsdigital.github.io/subenum/mcp.html): the MCP server's tools and the operator's caps
+- [Troubleshooting](https://tmhsdigital.github.io/subenum/troubleshooting.html): wildcard refusals, reliability aborts, usage errors
+
+## Optional
+
+- [Labs](https://tmhsdigital.github.io/subenum/labs.html): eleven offline exercises with answers
+- [Benchmark](https://tmhsdigital.github.io/subenum/benchmark.html): scored runs against the lab zones
+- [Comparison and limits](https://tmhsdigital.github.io/subenum/comparison.html): what other tools do better
+- [Privacy](https://tmhsdigital.github.io/subenum/privacy.html): what leaves the machine in each mode
+- [Go library](https://tmhsdigital.github.io/subenum/library.html) and [pkg.go.dev reference](https://pkg.go.dev/github.com/TMHSDigital/subenum/pkg/subenum)
+- [Terminal UI](https://tmhsdigital.github.io/subenum/tui.html)
+- [Source on GitHub](https://github.com/TMHSDigital/subenum)

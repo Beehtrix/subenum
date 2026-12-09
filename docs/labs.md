@@ -18,7 +18,7 @@ against a live zone, and the results are the same on every run.
 
 ## Setup
 
-You need a subenum binary (see [Installation](https://github.com/TMHSDigital/subenum#installation)).
+You need a subenum binary (see [Installation](start.html#install)).
 The scenarios and their wordlist are built into it, so the labs run from any
 directory: `-simulate-zone lab1` (or `lab1-first-scan`) picks the built-in
 scenario, and without `-w` the scan uses the labs' short wordlist. For a
@@ -64,8 +64,7 @@ subenum -simulate-zone lab1 -show-records lab.example
    `TAKEOVER?=dangling`: the alias points at a name nobody has registered. If
    that were a cloud service, whoever claimed the name would control
    `blog.lab.example`. This is how subdomain takeovers start. See
-   [takeover hints](https://github.com/TMHSDigital/subenum#subdomain-takeover-hints)
-   in the README.
+   [takeover hints](results.html#subdomain-takeover-hints).
 
 </details>
 

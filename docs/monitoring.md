@@ -31,7 +31,7 @@ subenum -w wordlist.txt -format jsonl -diff previous.jsonl -o current.jsonl exam
 - The exit code is `4` when anything was added or removed, `0` when nothing
   changed. A failed scan still exits `1`, `2` or `3`.
 - Names are only reported as removed when the run's
-  [quality verdict](https://github.com/TMHSDigital/subenum#run-quality-report) is `complete`. A name
+  [quality verdict](results.html#run-quality-report) is `complete`. A name
   missing from a degraded run may just be a lookup that failed, so removals are
   suppressed with a note instead. Names under `-exclude` patterns are never
   reported as removed.

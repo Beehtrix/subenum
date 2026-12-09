@@ -140,9 +140,9 @@ echo $?   # 4 when names were added or removed</code></pre>
       </div>
       <div class="recipe" role="tabpanel" id="r-pane-4" aria-labelledby="r-tab-4" hidden>
         <p>Answer every query from a scenario file instead of the network: wildcards, rate limits and failing resolvers, reproducibly, with zero packets sent.</p>
-        <pre><code>subenum -w examples/labs/words.txt \
-  -simulate-zone examples/labs/lab2-wildcard.zone lab.example</code></pre>
-        <a class="more-link" href="{{ '/labs.html' | relative_url }}">Five hands-on labs</a>
+        <pre><code>subenum -simulate-zone lab2 lab.example          # refuses: wildcard
+subenum -simulate-zone lab2 -force lab.example   # the three real hosts</code></pre>
+        <a class="more-link" href="{{ '/labs.html' | relative_url }}">Eleven hands-on labs</a>
       </div>
       <div class="recipe" role="tabpanel" id="r-pane-5" aria-labelledby="r-tab-5" hidden>
         <p>Embed the same engine in your own tool. Every zero value takes the CLI default, and <code>Run</code> streams results as they arrive.</p>
@@ -164,6 +164,7 @@ echo $?   # 4 when names were added or removed</code></pre>
       <h2 id="fit-h">The active step, when you need to defend the result.</h2>
       <p><a href="https://github.com/projectdiscovery/subfinder">subfinder</a> covers passive sources. <a href="https://github.com/d3mondev/puredns">puredns</a>, <a href="https://github.com/projectdiscovery/shuffledns">shuffledns</a> and <a href="https://github.com/projectdiscovery/dnsx">dnsx</a> are built for raw mass resolution. subenum is the active brute-force step for when you need to defend the result: a single binary that shows its working.</p>
       <p>It also teaches. <code>-simulate</code> gives marked, reproducible output with no network traffic, and <code>-tui</code> puts every option in a form.</p>
+      <p>It is scored, too. Every lab zone defines its names, so each run can be checked against the full answer: across seventeen scored runs, <a href="{{ '/benchmark.html' | relative_url }}">no false positives</a>, and no run whose lookups failed called itself complete. <a href="{{ '/comparison.html' | relative_url }}">Comparison and limits</a> says what other tools do better, and <a href="{{ '/privacy.html' | relative_url }}">Privacy</a> lists every destination a scan can reach.</p>
     </div>
     <figure class="rp-figure">
       <img src="{{ '/assets/tui-form.png' | relative_url }}" alt="The subenum terminal UI: a Configure Scan form with domain, wordlist, simulate, hit rate, DNS server, concurrency, timeout and attempts fields" width="620" height="348" loading="lazy">

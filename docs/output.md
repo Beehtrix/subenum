@@ -22,7 +22,7 @@ A test fails when a field is added to the code but not to these files, so they s
 | `subdomain` | string | always | The full name, lower case, without a trailing dot. |
 | `records` | array of `{type, value}` | always | The name's records of the `-type` record types. Empty for a name `-diff` reports as removed. |
 | `simulated` | boolean | when set | `true` on every result of a `-simulate` run. |
-| `takeover_candidate` | string | when set | A DNS-only [takeover hint](https://github.com/TMHSDigital/subenum#subdomain-takeover-hints): `dangling`, `provider:<name>` or `dangling:<name>` for a CNAME, `dangling-ns` for a delegation, `dangling-srv` for a service whose target host does not exist; an AliasMode `HTTPS` target gets the CNAME markers. Needs `CNAME`, `NS`, `SRV` or `HTTPS` in `-type`. |
+| `takeover_candidate` | string | when set | A DNS-only [takeover hint](results.html#subdomain-takeover-hints): `dangling`, `provider:<name>` or `dangling:<name>` for a CNAME, `dangling-ns` for a delegation, `dangling-srv` for a service whose target host does not exist; an AliasMode `HTTPS` target gets the CNAME markers. Needs `CNAME`, `NS`, `SRV` or `HTTPS` in `-type`. |
 | `internal_address` | string | when set | The most notable non-public scope among the name's addresses: `loopback`, `unspecified`, `link-local`, `private` or `cgnat`. |
 | `partial` | boolean | when set | `true` when a requested record type's lookup failed on every attempt while another type answered: `records` may lack that type. |
 | `change` | string | with `-diff` | `added`, `removed`, or with `-diff-records` `changed`. `subenum diff` writes `missing` instead of `removed`, because it looks nothing up. |

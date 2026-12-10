@@ -234,18 +234,27 @@ func (c *TakeoverCache) Lookups() int64 { return c.lookups.Load() }
 
 // Hint is TakeoverHint through the cache.
 func (c *TakeoverCache) Hint(ctx context.Context, l Lookup, records []Record) string {
-	target := cnameTarget(records)
-	if target == "" {
-		// An AliasMode HTTPS record points the name at its target as a
-		// CNAME does, so a target that is gone or on a takeover-prone
-		// service is the same lead (#438).
-		target = httpsAliasTarget(records)
-	}
-	if target != "" {
+	// check is the marker of a name that points at target.
+	check := func(target string) string {
 		if c.skip(target) {
 			return c.Providers.marker(target, OutcomeFound)
 		}
 		return c.Providers.marker(target, c.outcome(ctx, l, target))
+	}
+	// A CNAME excludes every other record at the name, so its target
+	// decides.
+	if target := cnameTarget(records); target != "" {
+		return check(target)
+	}
+	// An AliasMode HTTPS record points the name at its target as a CNAME
+	// does, so a target that is gone or on a takeover-prone service is the
+	// same lead (#438). Unlike a CNAME it sits beside NS and SRV records
+	// (at a zone's apex, always), so a target that gives no lead does not
+	// end the check (#535).
+	if target := httpsAliasTarget(records); target != "" {
+		if marker := check(target); marker != "" {
+			return marker
+		}
 	}
 	// A delegated name (#194): whoever registers a name server that does
 	// not exist answers for the whole subzone.

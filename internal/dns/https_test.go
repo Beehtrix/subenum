@@ -147,3 +147,33 @@ func TestTakeoverHintHTTPSAlias(t *testing.T) {
 		})
 	}
 }
+
+// TestTakeoverHintBesideHTTPSAlias covers #535: an AliasMode HTTPS record
+// whose target gives no lead does not end the check. The NS and SRV records
+// beside it are still looked at, as they are at a name without one.
+func TestTakeoverHintBesideHTTPSAlias(t *testing.T) {
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Name == "live.example.net" {
+			return dnstest.Reply{A: []string{"192.0.2.1"}}
+		}
+		return dnstest.NXDomain
+	})
+	l := Lookup{Resolver: NewResolver(time.Second, srv.Addr), Timeout: time.Second, Attempts: 1}
+	alias := Record{Type: "HTTPS", Value: "0 live.example.net"}
+	for _, tc := range []struct {
+		name    string
+		records []Record
+		want    string
+	}{
+		{"a name server that is gone", []Record{alias, {Type: "NS", Value: "gone.example.org"}}, DanglingNS},
+		{"a service target that is gone", []Record{alias, {Type: "SRV", Value: "10 5 5060 gone.example.org"}}, DanglingSRV},
+		{"name servers that exist", []Record{alias, {Type: "NS", Value: "live.example.net"}}, ""},
+		{"an alias target that is gone wins", []Record{{Type: "HTTPS", Value: "0 gone.example.org"}, {Type: "NS", Value: "gone.example.org"}}, "dangling"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := TakeoverHint(context.Background(), l, tc.records); got != tc.want {
+				t.Errorf("TakeoverHint(%v) = %q, want %q", tc.records, got, tc.want)
+			}
+		})
+	}
+}

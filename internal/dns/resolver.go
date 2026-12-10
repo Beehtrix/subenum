@@ -151,11 +151,14 @@ func ParseTypes(s string) ([]string, error) {
 //
 // Go's resolver dials a fresh connection for every query it sends, including
 // its own internal retries (attempts x system nameservers on SERVFAIL, REFUSED
-// or socket errors), so each dial is one wire query. Under a lookup started by
-// ResolveTypes, a dial beyond the slots reserved up front takes another rate
-// slot, which keeps the average -rate however many queries Go decides to send
-// (#50). That dial is not held back for its slot: the reservations after it
-// are (#502).
+// or socket errors), so each dial is one wire query. Once the server has
+// answered a lookup with a failure, those retries are refused here and never
+// sent: they would all go to the one -dns-server (#505). Under a lookup
+// started by ResolveTypes, any other dial beyond the slots reserved up front
+// (the TCP retry after a truncated answer, a retry after a socket error) takes
+// another rate slot, which keeps the average -rate however many queries Go
+// decides to send (#50). That dial is not held back for its slot: the
+// reservations after it are (#502).
 func NewResolver(timeout time.Duration, dnsServer string) *net.Resolver {
 	return newResolver(timeout, dnsServer, nil)
 }
@@ -177,10 +180,18 @@ func newResolver(timeout time.Duration, dnsServer string, budget *idleBudget) *n
 			if err := dialCtx.Err(); err != nil {
 				return nil, err
 			}
+			b, _ := dialCtx.Value(budgetKey{}).(*wireBudget)
+			if b != nil && b.failed.Load() && b.dials.Load() >= b.prepaid {
+				// The server has answered with a failure. Go would ask
+				// again, once per attempt and system nameserver, and every
+				// one of those would go to this same server, which with
+				// REFUSED is already shedding load (#505). Nothing is sent
+				// or counted; -attempts decides whether the name is retried.
+				return nil, errAnswered
+			}
 			if c, ok := dialCtx.Value(queryCounterKey{}).(*atomic.Int64); ok {
 				c.Add(1)
 			}
-			b, _ := dialCtx.Value(budgetKey{}).(*wireBudget)
 			if b != nil {
 				b.server.Store(shown)
 				if b.dials.Add(1) > b.prepaid {
@@ -207,13 +218,20 @@ func newResolver(timeout time.Duration, dnsServer string, budget *idleBudget) *n
 	return r
 }
 
+// errAnswered ends Go's own retries of a query the server answered with a
+// failure (#505). It reads as Go's error for such an answer, so the lookup's
+// error is what it was when those retries were sent.
+var errAnswered = errors.New("server misbehaving")
+
 // wireBudget follows one per-type lookup through Go's resolver: the rate
-// slots ResolveTypes reserved for it, the queries actually dialed, and whether
-// any response carried RCODE REFUSED.
+// slots ResolveTypes reserved for it, the queries actually dialed, whether
+// any response carried RCODE REFUSED, and whether any carried a failure
+// (SERVFAIL, REFUSED or another RCODE Go's resolver asks again after).
 type wireBudget struct {
 	prepaid int32
 	dials   atomic.Int32
 	refused atomic.Bool
+	failed  atomic.Bool
 	server  atomic.Value // string: the -dns-server actually dialed
 }
 
@@ -246,10 +264,19 @@ func (b *wireBudget) fixErr(err error) error {
 	return &cp
 }
 
-// noteRCode inspects a DNS message header: QR set and RCODE 5 is REFUSED.
+// noteRCode inspects a DNS message header: QR set and RCODE 5 is REFUSED,
+// and any RCODE but NOERROR (0) and NXDOMAIN (3) is a failure.
 func (b *wireBudget) noteRCode(msg []byte) {
-	if len(msg) >= 4 && msg[2]&0x80 != 0 && msg[3]&0x0F == 5 {
+	if len(msg) < 4 || msg[2]&0x80 == 0 {
+		return
+	}
+	switch msg[3] & 0x0F {
+	case 0, 3:
+	case 5:
 		b.refused.Store(true)
+		b.failed.Store(true)
+	default:
+		b.failed.Store(true)
 	}
 }
 

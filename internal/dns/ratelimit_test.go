@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -194,46 +195,62 @@ func TestRateChargesEveryWireQuery(t *testing.T) {
 
 // TestExtraQueryDoesNotWaitOutTheTimeout covers #502: with the limiter's
 // queue longer than the lookup's timeout, a query beyond the ones reserved
-// up front (Go's retry after REFUSED, the TCP retry after a truncated
-// answer) is still sent, so the lookup ends as what the server answered and
-// not as a timeout. The slot is charged all the same.
+// up front (the TCP retry after a truncated answer) is still sent, so the
+// lookup ends as what the server answered and not as a timeout. The slot is
+// charged all the same.
 func TestExtraQueryDoesNotWaitOutTheTimeout(t *testing.T) {
 	srv := startTestDNS(t, map[string]testReply{
-		"refused.example.com": {Refused: true},
-		"big.example.com":     {A: "192.0.2.7", Truncated: true},
+		"big.example.com": {A: "192.0.2.7", Truncated: true},
 	})
-	lookup := func(t *testing.T, name string) ([]Record, int64, error) {
-		t.Helper()
-		// One slot every two seconds: the slot after the lookup's own comes
-		// long after its 500 ms timeout.
-		lim := NewRateLimiter(1)
-		lim.interval = 2 * time.Second
-		ctx := WithLimiter(context.Background(), lim)
-		before := srv.Queries()
-		recs, _, err := Lookup{Resolver: srv.Resolver(500 * time.Millisecond), Timeout: 500 * time.Millisecond, Types: []string{"A"}}.ResolveTypes(ctx, name)
-		wire := srv.Queries() - before
-		lim.mu.Lock()
-		defer lim.mu.Unlock()
-		if wire != lim.reserved {
-			t.Errorf("wire queries = %d, charged slots = %d; want equal", wire, lim.reserved)
-		}
-		return recs, wire, err
+	// One slot every two seconds: the slot after the lookup's own comes
+	// long after its 500 ms timeout.
+	lim := NewRateLimiter(1)
+	lim.interval = 2 * time.Second
+	ctx := WithLimiter(context.Background(), lim)
+	before := srv.Queries()
+	recs, _, err := Lookup{Resolver: srv.Resolver(500 * time.Millisecond), Timeout: 500 * time.Millisecond, Types: []string{"A"}}.ResolveTypes(ctx, "big.example.com")
+	if err != nil || len(recs) != 1 || recs[0].Value != "192.0.2.7" {
+		t.Errorf("records %v, error %v; want the answer fetched over TCP", recs, err)
 	}
-	t.Run("refused", func(t *testing.T) {
-		_, wire, err := lookup(t, "refused.example.com")
-		if got := Classify(err); got != OutcomeRefused {
-			t.Errorf("Classify(%v) = %v, want refused", err, got)
-		}
-		if wire < 2 {
-			t.Errorf("%d wire queries, want the retry sent too", wire)
-		}
+	wire := srv.Queries() - before
+	lim.mu.Lock()
+	defer lim.mu.Unlock()
+	if wire != 2 || lim.reserved != 2 {
+		t.Errorf("wire queries = %d, charged slots = %d; want 2 and 2", wire, lim.reserved)
+	}
+}
+
+// TestFailedAnswerIsNotAskedAgain covers #505: Go's resolver asks again
+// after REFUSED or SERVFAIL, once per attempt and system nameserver, and
+// every one of those went to the same server. A lookup the server answered
+// with a failure now costs one query per type, and its error still tells a
+// refusal from another failure.
+func TestFailedAnswerIsNotAskedAgain(t *testing.T) {
+	srv := startTestDNS(t, map[string]testReply{
+		"refused.example.com":  {Refused: true},
+		"servfail.example.com": {ServFail: true},
 	})
-	t.Run("truncated", func(t *testing.T) {
-		recs, _, err := lookup(t, "big.example.com")
-		if err != nil || len(recs) != 1 || recs[0].Value != "192.0.2.7" {
-			t.Errorf("records %v, error %v; want the answer fetched over TCP", recs, err)
+	for name, want := range map[string]Outcome{"refused.example.com": OutcomeRefused, "servfail.example.com": OutcomeOther} {
+		for _, typ := range []string{"A", "AAAA", "NS", "MX", "TXT"} {
+			t.Run(typ+" "+name, func(t *testing.T) {
+				lim := NewRateLimiter(1_000_000)
+				var sent atomic.Int64
+				ctx := WithQueryCounter(WithLimiter(context.Background(), lim), &sent)
+				before := srv.Queries()
+				_, _, err := Lookup{Resolver: srv.Resolver(time.Second), Timeout: time.Second, Types: []string{typ}}.ResolveTypes(ctx, name)
+				if got := Classify(err); got != want {
+					t.Errorf("Classify(%v) = %v, want %v", err, got, want)
+				}
+				wire := srv.Queries() - before
+				lim.mu.Lock()
+				charged := lim.reserved
+				lim.mu.Unlock()
+				if wire != 1 || charged != 1 || sent.Load() != 1 {
+					t.Errorf("wire queries %d, charged slots %d, counted %d; want 1 each", wire, charged, sent.Load())
+				}
+			})
 		}
-	})
+	}
 }
 
 // TestRefusedIsClassifiedRefused covers the second half of #50: RCODE REFUSED

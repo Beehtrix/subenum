@@ -133,8 +133,10 @@ runs:
         mkdir -p "$bin"
         if [ -z "$VERSION" ]; then
           # A pinned action installs its own release, not the newest (#462).
+          # Only a full version is a release tag: a moving major tag (v1) or
+          # a branch named like one has no release to download (#542).
           case "$ACTION_REF" in
-            v[0-9]*) VERSION="$ACTION_REF" ;;
+            v[0-9]*.[0-9]*.[0-9]*) VERSION="$ACTION_REF" ;;
             *) VERSION="$ACTION_RELEASE" ;;
           esac
         fi
@@ -209,21 +211,32 @@ runs:
         run=""
         # Newest first. The artifact's own head fields rule out forks and other
         # branches cheaply; the run itself says which workflow and event made it.
-        candidates=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$encoded&per_page=100" \
-          --jq '.artifacts[] | select(.expired == false) | .workflow_run
-            | select(.head_repository_id == .repository_id) | "\(.id) \(.head_branch)"')
-        while read -r id head; do
-          [ -n "$id" ] && [ "$head" = "$branch" ] || continue
-          made=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '"\(.path | sub("@.*$"; "")) \(.event)"')
-          case "$made" in
-            "$workflow pull_request"*) ;;
-            "$workflow "*) run="$id"; break ;;
-          esac
-        done <<< "$candidates"
+        # The list is read a page at a time, up to 10 pages: pull-request
+        # runs upload artifacts under the same name, and more than one
+        # page of them can be newer than the baseline (#542).
+        pages=10
+        exhausted=false
+        for page in $(seq 1 "$pages"); do
+          listing=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$encoded&per_page=100&page=$page")
+          candidates=$(jq -r '.artifacts[] | select(.expired == false) | .workflow_run
+            | select(.head_repository_id == .repository_id) | "\(.id) \(.head_branch)"' <<< "$listing")
+          while read -r id head; do
+            [ -n "$id" ] && [ "$head" = "$branch" ] || continue
+            made=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '"\(.path | sub("@.*$"; "")) \(.event)"')
+            case "$made" in
+              "$workflow pull_request"*) ;;
+              "$workflow "*) run="$id"; break ;;
+            esac
+          done <<< "$candidates"
+          [ -n "$run" ] && break
+          if [ "$(jq '.artifacts | length' <<< "$listing")" -lt 100 ]; then exhausted=true; break; fi
+        done
         if [ -n "$run" ]; then
           gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$NAME" --dir "$dir"
-        else
+        elif [ "$exhausted" = true ]; then
           echo "No baseline artifact named $NAME from this workflow on $branch yet; this run sets it."
+        else
+          echo "::warning::None of the newest $((pages * 100)) artifacts named $NAME is from this workflow on $branch, so this run has no baseline to compare with and sets a new one. Use a different baseline-artifact name for pull-request runs."
         fi
 
     - name: Scan
@@ -333,10 +346,24 @@ runs:
 
         # The job summary is subenum report's (#421): each list stops at 50
         # entries and says how many more there are. A release from before
-        # the subcommand gets the verdict alone.
+        # the subcommand gets the verdict alone. Whether the release has it
+        # is asked of the binary, so a report that fails on a release that
+        # does is not passed off as an old release (#542).
         report=(report -stats "$out/run.json" -results "$out/results.jsonl")
         if [ -n "$prev" ]; then report+=(-changes "$out/changes.jsonl"); fi
-        if ! subenum "${report[@]}" >> "$GITHUB_STEP_SUMMARY" 2> /dev/null; then
+        # Not piped into grep -q: under pipefail a reader that stops early
+        # would make the test fail.
+        help=$(subenum report -h 2>&1 || true)
+        if [[ "$help" == *'Usage: subenum report'* ]]; then
+          # Written to a file first: a failed report must not leave half a
+          # summary behind. Its error goes to the log.
+          if subenum "${report[@]}" > "$out/summary.md"; then
+            cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::subenum report failed (exit $?); the job summary carries the verdict only"
+            printf '### subenum: %s\n\n%s\n\n`subenum report` failed; see the step log.\n' "$verdict" "$reason" >> "$GITHUB_STEP_SUMMARY"
+          fi
+        else
           printf '### subenum: %s\n\n%s\n\nThis subenum release has no `subenum report`; set `version` to a later one for the full summary.\n' \
             "$verdict" "$reason" >> "$GITHUB_STEP_SUMMARY"
         fi

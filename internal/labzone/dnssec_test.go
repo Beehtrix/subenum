@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/dnsserver"
 	"golang.org/x/net/dns/dnsmessage"
 )
@@ -126,5 +127,39 @@ func TestWildcardProofOnTheWire(t *testing.T) {
 				t.Errorf("the authority section has no type %d record", proof)
 			}
 		})
+	}
+}
+
+// TestQuotedTXTValue covers #537: between double quotes a # is part of the
+// value, not a comment, and repeated spaces are kept; a comment after the
+// closing quote is still a comment, and a quote left open is an error.
+func TestQuotedTXTValue(t *testing.T) {
+	z := mustParse(t, "@ TXT \"color=#fff\"   # a comment with a \" in it\nspaced TXT \"a   b\"\nplain TXT v=spf1  -all # trailing\n")
+	ask := func(name string) []string {
+		return z.Handler([]string{"lab.example"})(dnsserver.Query{Name: name, Type: dnsmessage.TypeTXT}).TXT
+	}
+	for name, want := range map[string]string{"lab.example": "color=#fff", "spaced.lab.example": "a   b", "plain.lab.example": "v=spf1 -all"} {
+		if got := ask(name); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s: TXT %q, want %q", name, got, want)
+		}
+	}
+	if _, err := Parse(strings.NewReader("@ TXT \"never closed # not a comment\n")); err == nil || !strings.Contains(err.Error(), "line 1") {
+		t.Errorf("an open quote: error %v, want one naming line 1", err)
+	}
+}
+
+// TestEmptyTransferIsAllowed covers #537: a scenario that allows transfers
+// but defines only the apex and a wildcard gives an empty transfer, not an
+// answer a client reads as a refusal.
+func TestEmptyTransferIsAllowed(t *testing.T) {
+	z := mustParse(t, "$TRANSFER allow\n@ A 192.0.2.1\n*.dev A 192.0.2.9\n")
+	srv, err := dnsserver.Listen(dnsserver.Options{}, z.Handler([]string{"lab.example"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	names, err := dns.Transfer(context.Background(), srv.Addr, "lab.example", 3*time.Second)
+	if err != nil || len(names) != 0 {
+		t.Errorf("Transfer = %v, %v; want an allowed transfer with no names", names, err)
 	}
 }

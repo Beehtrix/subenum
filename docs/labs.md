@@ -377,7 +377,7 @@ hosted mail service that was cancelled.
 ## Writing your own scenario
 
 A scenario is a plain text file. Names are relative to the domain you scan,
-and `#` starts a comment:
+and `#` starts a comment, except between double quotes:
 
 ```text
 $DELAY 20ms            # every answer waits this long
@@ -391,7 +391,7 @@ shop     CNAME    www                   # relative target
 blog     CNAME    ghost.example.net.    # absolute target (trailing dot)
 *.dev    A        192.0.2.99            # wildcard under dev
 mail     MX       10 mx1                # preference and host (relative or absolute)
-@        TXT      "v=spf1 -all"         # the rest of the line; quotes optional
+@        TXT      "v=spf1 -all"         # the rest of the line; quotes optional (they keep a # and repeated spaces)
 _sip._tcp SRV     10 5 5060 sip         # priority, weight, port, host (-type SRV, -srv)
 @        HTTPS    1 . alpn=h2,h3 port=443  # priority, host ("." or a name), alpn and port (-type HTTPS)
 cdn      HTTPS    0 edge.example.net.   # AliasMode: points cdn at another host, like a CNAME

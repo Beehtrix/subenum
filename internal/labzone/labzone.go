@@ -4,7 +4,8 @@
 // detection, -rate pacing and reliability guard, deterministically and
 // without sending traffic off the machine.
 //
-// The format is line based; # starts a comment. Names are relative to the
+// The format is line based; # starts a comment, except between double
+// quotes. Names are relative to the
 // scanned domain: @ is the domain itself, and *.dev is a wildcard covering
 // every name under dev that the file does not define.
 //
@@ -19,7 +20,7 @@
 //	blog     CNAME    ghost.example.net.     # absolute target (trailing dot)
 //	*.dev    A        192.0.2.99
 //	mail     MX       10 mx1                 # preference and host (relative or absolute)
-//	@        TXT      "v=spf1 -all"          # the rest of the line, quotes optional
+//	@        TXT      "v=spf1 -all"          # the rest of the line; quotes are optional, and keep a # and repeated spaces
 //	@        HTTPS    1 . alpn=h2,h3 port=443 # priority, host ("." or a name), alpn and port
 //	sub      NS       ns1.gone.example.net.  # a delegated subzone
 //	slow     TIMEOUT                         # never answered
@@ -39,6 +40,7 @@ package labzone
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/netip"
@@ -196,9 +198,12 @@ func (z *Zone) sign(r dnsserver.Reply, name string, c denialChain) dnsserver.Rep
 }
 
 // transferNames lists the names a transfer of origin gives: every name the
-// file defines, except the apex, wildcards and failing names, sorted.
+// file defines, except the apex, wildcards and failing names, sorted. A
+// zone that defines no other name gives an empty transfer.
 func (z *Zone) transferNames(origin string) []string {
-	var names []string
+	// Not nil when the zone has none: a nil list answers the transfer with
+	// no records at all, which a client reads as a refusal (#537).
+	names := []string{}
 	for rel, e := range z.entries {
 		if rel == "" || e.fail != nil {
 			continue
@@ -280,13 +285,52 @@ func Load(path string) (*Zone, error) {
 	return z, nil
 }
 
+// splitLine splits a scenario line into its fields, without the comment a #
+// starts. Between double quotes a # is not a comment and spaces do not end
+// the field, so a quoted TXT value keeps both (#537); the quotes stay on the
+// field. A quote left open is an error.
+func splitLine(line string) ([]string, error) {
+	var fields []string
+	start, quoted := -1, false
+	end := func(i int) {
+		if start >= 0 {
+			fields = append(fields, line[start:i])
+			start = -1
+		}
+	}
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '"':
+			quoted = !quoted
+			if start < 0 {
+				start = i
+			}
+		case quoted:
+		case c == '#':
+			end(i)
+			return fields, nil
+		case c == ' ' || c == '\t' || c == '\r':
+			end(i)
+		case start < 0:
+			start = i
+		}
+	}
+	if quoted {
+		return nil, errors.New(`a " is never closed`)
+	}
+	end(len(line))
+	return fields, nil
+}
+
 // Parse reads a scenario.
 func Parse(r io.Reader) (*Zone, error) {
 	z := &Zone{entries: map[string]*entry{}, wildcards: map[string]*entry{}, exists: map[string]bool{"": true}}
 	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
-		line, _, _ := strings.Cut(sc.Text(), "#")
-		fields := strings.Fields(line)
+		fields, err := splitLine(sc.Text())
+		if err != nil {
+			return nil, fmt.Errorf("line %d: %w", n, err)
+		}
 		if len(fields) == 0 {
 			continue
 		}

@@ -38,9 +38,13 @@ type Model struct {
 	form     formModel
 	scanView scanViewModel
 	cancel   context.CancelFunc
-	events   <-chan scan.Event
-	width    int
-	height   int
+	// loadCancel stops the load a ctrl+r started (the wordlist, the passive
+	// sources, the zone transfer and the NSEC walk) while it runs; esc calls
+	// it and the form comes back (#518). Nil when no load is running.
+	loadCancel context.CancelFunc
+	events     <-chan scan.Event
+	width      int
+	height     int
 
 	// Optional structured output file. The viewport stays human-readable; these
 	// mirror resolved records to disk in the chosen format when an output file
@@ -157,7 +161,21 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "ctrl+c":
+			if m.loadCancel != nil {
+				m.loadCancel()
+			}
 			return m, tea.Quit
+
+		case "esc":
+			// Stops the lookups before the scan: an NSEC walk or a slow
+			// source can take minutes, and until now only quitting ended
+			// them (#518). What the load sends back is then ignored.
+			if m.form.loading && m.loadCancel != nil {
+				m.loadCancel()
+				m.loadCancel = nil
+				m.form.loading = false
+				return m, nil
+			}
 
 		case "ctrl+r":
 			if m.form.loading {
@@ -174,10 +192,19 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.form.zoning = askingZone(vals)
 			// Load the wordlist off the event loop so a large list cannot
 			// freeze the UI (#55); beginScan runs when it arrives.
-			return m, loadWordlistCmd(vals, m.opts)
+			ctx, cancel := context.WithCancel(context.Background())
+			m.loadCancel = cancel
+			return m, loadWordlistCmd(ctx, vals, m.opts)
 		}
 
 	case wordlistLoadedMsg:
+		if msg.ctx != nil && msg.ctx.Err() != nil {
+			return m, nil // a load esc cancelled; another may be running
+		}
+		if m.loadCancel != nil {
+			m.loadCancel() // done: release the context
+			m.loadCancel = nil
+		}
 		m.form.loading = false
 		if msg.err != nil {
 			m.form.err = "cannot read wordlist: " + msg.err.Error()
@@ -204,12 +231,13 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // loadWordlistCmd reads and normalizes the wordlist, builds the resolver
-// pool and asks the passive sources, in a tea.Cmd goroutine.
-func loadWordlistCmd(vals formValues, o Options) tea.Cmd {
+// pool and asks the passive sources, in a tea.Cmd goroutine. Cancelling ctx
+// stops the sources' requests and the zone's queries.
+func loadWordlistCmd(ctx context.Context, vals formValues, o Options) tea.Cmd {
 	return func() tea.Msg {
 		entries, skipped, err := loadWordlist(vals)
 		pool, poolErr := loadPool(vals)
-		msg := wordlistLoadedMsg{cfg: vals, entries: entries, skipped: skipped, err: err, pool: pool, poolErr: poolErr}
+		msg := wordlistLoadedMsg{ctx: ctx, cfg: vals, entries: entries, skipped: skipped, err: err, pool: pool, poolErr: poolErr}
 		// The sources and the name servers are asked only for a scan that
 		// will start, and never in simulation mode, which sends nothing off
 		// the machine (#274, #418).
@@ -222,7 +250,6 @@ func loadWordlistCmd(vals formValues, o Options) tea.Cmd {
 		if err != nil || poolErr != nil || len(entries) == 0 || !sources && !zone && !srv {
 			return msg
 		}
-		ctx := context.Background()
 		if vals.nsecWalk && vals.MaxDuration > 0 {
 			// Max Duration covers the walk, as -max-duration does (#437).
 			msg.deadline = time.Now().Add(vals.MaxDuration)
@@ -497,10 +524,12 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// Restore the values just scanned so the user doesn't re-type
 				// everything. They already include the launch options, which
 				// are not applied again: that would undo edits made on the
-				// form (#195).
-				saved, _ := loadSavedConfig()
+				// form (#195). They come from the model, not from the saved
+				// file: saving is best effort, and a file that could not be
+				// written, or that another instance wrote since, holds some
+				// other scan's values (#518).
 				m.state = stateForm
-				m.form = newFormModel(saved)
+				m.form = newFormModel(m.vals.saved)
 				// No size message follows, and the form scrolls by it (#287).
 				m.form.width, m.form.height = m.width, m.height
 				m.events = nil

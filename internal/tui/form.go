@@ -492,6 +492,8 @@ func (m formModel) footer() string {
 			note = "  Loading wordlist and asking " + strings.Join(asked, " and ") + "..."
 		}
 		b.WriteString("\n" + dimStyle.Render(note) + "\n")
+		b.WriteString(hintStyle.Render("\n  esc cancel  •  ctrl+c quit"))
+		return b.String()
 	}
 
 	b.WriteString(hintStyle.Render("\n  tab/↑↓ navigate  •  space toggle  •  ctrl+r run  •  ctrl+c quit"))

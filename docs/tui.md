@@ -40,8 +40,9 @@ With any of the discovery fields set, the results file says what proposed each n
 | `tab` / `shift+tab` / `↑` `↓` | Navigate fields |
 | `space` | Toggle Simulate, Recursive, Permute, Zone Transfer, NSEC Walk, Follow Records, Service Names, PTR Lookups, Auto Rate, Force, No Abort or Retry Inconclusive |
 | `ctrl+r` | Start scan |
+| `esc` | While the form is loading (reading the wordlist, asking the passive sources, a zone transfer or an NSEC walk): stop and return to the form |
 | `ctrl+c` | Abort a running scan; quit the form or a finished scan |
-| `r` | New scan - restores last-used values |
+| `r` | New scan - restores the values just scanned |
 | `q` | Quit after scan completes |
 | `/` | Filter the results by name (during or after a scan); `enter` keeps the filter, `esc` clears it. While typing, every key but `ctrl+c` goes to the filter |
 | `t` | Show takeover candidates only (toggle) |

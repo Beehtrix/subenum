@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"os"
@@ -180,7 +181,7 @@ func TestZoneFieldsSavedAndIgnoredInSimulation(t *testing.T) {
 	if err := os.WriteFile(vals.wordlist, []byte("www\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	loaded := loadWordlistCmd(vals, Options{})().(wordlistLoadedMsg)
+	loaded := loadWordlistCmd(context.Background(), vals, Options{})().(wordlistLoadedMsg)
 	if loaded.zone != nil || len(loaded.entries) != 1 {
 		t.Fatalf("simulation: zone %+v, %d entries; want no zone lookup", loaded.zone, len(loaded.entries))
 	}

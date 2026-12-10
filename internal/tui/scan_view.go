@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -651,6 +652,9 @@ func (m scanViewModel) failed() bool {
 }
 
 type wordlistLoadedMsg struct {
+	// ctx is the load's context; a message from a load that was cancelled
+	// is dropped. Nil in tests that build the message themselves.
+	ctx     context.Context
 	cfg     formValues
 	entries []string
 	// extra are the names the sources and the zone added, tried after

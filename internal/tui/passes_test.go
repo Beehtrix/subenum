@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -228,7 +229,7 @@ func TestSourcesNotAskedInSimulation(t *testing.T) {
 	if err := os.WriteFile(vals.wordlist, []byte("www\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	loaded := loadWordlistCmd(vals, Options{SourceURLs: urls})().(wordlistLoadedMsg)
+	loaded := loadWordlistCmd(context.Background(), vals, Options{SourceURLs: urls})().(wordlistLoadedMsg)
 	if hits.Load() != 0 || len(loaded.lookups) != 0 || len(loaded.entries) != 1 {
 		t.Fatalf("simulation: %d source requests, lookups %+v, %d entries; want no request", hits.Load(), loaded.lookups, len(loaded.entries))
 	}

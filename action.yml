@@ -259,6 +259,11 @@ runs:
         read -r -d '' -a extra <<< "$ARGS" || true
         if [ -n "$DOMAINS_FILE" ]; then target=(-dL "$DOMAINS_FILE"); else target=("$DOMAIN"); fi
         if [ -z "$DOMAIN" ] && [ -z "$DOMAINS_FILE" ]; then echo "::error::set domain or domains-file"; exit 2; fi
+        # A misspelled or empty fail-on would turn the gate off without a word.
+        case "$FAIL_ON" in
+          unreliable | degraded | never) ;;
+          *) echo "::error::fail-on must be unreliable, degraded or never, got '$FAIL_ON'"; exit 2 ;;
+        esac
 
         # The runner's bash has -e: capture the exit code instead of dying on 4.
         code=0

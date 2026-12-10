@@ -35,7 +35,8 @@ esac
 # sha <archive name>: the archive's SHA-256 from checksums.txt.
 sha() {
   local h
-  h=$(awk -v f="$1" '$2 == f { print $1 }' "$sums")
+  # The name may carry the "*" of sha256sum's binary mode.
+  h=$(awk -v f="$1" '$2 == f || $2 == "*" f { print $1; exit }' "$sums")
   if [ -z "$h" ]; then
     echo "no checksum for $1 in $sums" >&2
     exit 1
@@ -52,6 +53,16 @@ lin_amd=$(asset linux amd64 tar.gz)
 win_amd=$(asset windows amd64 zip)
 win_arm=$(asset windows arm64 zip)
 
+# Looked up here, not inside the here-documents below: a failed command
+# substitution in a here-document does not stop the script, so a missing
+# archive would be written as an empty hash.
+mac_arm_sha=$(sha "$mac_arm")
+mac_amd_sha=$(sha "$mac_amd")
+lin_arm_sha=$(sha "$lin_arm")
+lin_amd_sha=$(sha "$lin_amd")
+win_amd_sha=$(sha "$win_amd")
+win_arm_sha=$(sha "$win_arm")
+
 mkdir -p "$root/Formula" "$root/bucket"
 
 cat > "$root/Formula/subenum.rb" <<EOF
@@ -66,22 +77,22 @@ class Subenum < Formula
   on_macos do
     on_arm do
       url "${base}/${mac_arm}"
-      sha256 "$(sha "$mac_arm")"
+      sha256 "${mac_arm_sha}"
     end
     on_intel do
       url "${base}/${mac_amd}"
-      sha256 "$(sha "$mac_amd")"
+      sha256 "${mac_amd_sha}"
     end
   end
 
   on_linux do
     on_arm do
       url "${base}/${lin_arm}"
-      sha256 "$(sha "$lin_arm")"
+      sha256 "${lin_arm_sha}"
     end
     on_intel do
       url "${base}/${lin_amd}"
-      sha256 "$(sha "$lin_amd")"
+      sha256 "${lin_amd_sha}"
     end
   end
 
@@ -108,11 +119,11 @@ cat > "$root/bucket/subenum.json" <<EOF
     "architecture": {
         "64bit": {
             "url": "${base}/${win_amd}",
-            "hash": "$(sha "$win_amd")"
+            "hash": "${win_amd_sha}"
         },
         "arm64": {
             "url": "${base}/${win_arm}",
-            "hash": "$(sha "$win_arm")"
+            "hash": "${win_arm_sha}"
         }
     },
     "bin": "subenum.exe",

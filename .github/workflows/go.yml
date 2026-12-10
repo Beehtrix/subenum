@@ -292,6 +292,23 @@ jobs:
         test "${{ steps.version.outcome }}" = failure
         test -z "${{ steps.version.outputs.verdict }}"
 
+    # A misspelled fail-on must fail the step, not turn the gate off (#516).
+    - name: Use the action with an unknown fail-on
+      id: badgate
+      continue-on-error: true
+      uses: ./
+      with:
+        version: source
+        domain: lab.example
+        args: -simulate
+        fail-on: Degraded
+
+    - name: Check the unknown fail-on failed the step
+      shell: bash
+      run: |
+        test "${{ steps.badgate.outcome }}" = failure
+        test -z "${{ steps.badgate.outputs.verdict }}"
+
     # found counts the -permute hits too (#363).
     - name: Scan with -permute
       id: permute
@@ -556,6 +573,13 @@ jobs:
         gh release download "$tag" --repo "${GITHUB_REPOSITORY}" -p checksums.txt -D "${RUNNER_TEMP}"
         bash .github/scripts/package-manifests.sh "$tag" "${RUNNER_TEMP}/checksums.txt"
         git diff --exit-code -- Formula bucket
+        # A checksums file that lacks an archive must fail the generator, not
+        # give a manifest with an empty hash (#516).
+        grep -v darwin_arm64 "${RUNNER_TEMP}/checksums.txt" > "${RUNNER_TEMP}/short.txt"
+        if bash .github/scripts/package-manifests.sh "$tag" "${RUNNER_TEMP}/short.txt" "${RUNNER_TEMP}/short"; then
+          echo "::error::the generator accepted a checksums file without the darwin_arm64 archive"
+          exit 1
+        fi
 
     - name: brew install
       if: runner.os == 'macOS'

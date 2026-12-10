@@ -153,7 +153,9 @@ func ParseTypes(s string) ([]string, error) {
 // its own internal retries (attempts x system nameservers on SERVFAIL, REFUSED
 // or socket errors), so each dial is one wire query. Under a lookup started by
 // ResolveTypes, a dial beyond the slots reserved up front takes another rate
-// slot, which keeps -rate exact however many queries Go decides to send (#50).
+// slot, which keeps the average -rate however many queries Go decides to send
+// (#50). That dial is not held back for its slot: the reservations after it
+// are (#502).
 func NewResolver(timeout time.Duration, dnsServer string) *net.Resolver {
 	return newResolver(timeout, dnsServer, nil)
 }
@@ -182,7 +184,9 @@ func newResolver(timeout time.Duration, dnsServer string, budget *idleBudget) *n
 			if b != nil {
 				b.server.Store(shown)
 				if b.dials.Add(1) > b.prepaid {
-					if err := limiterFrom(dialCtx).Wait(dialCtx); err != nil {
+					// Charged, not waited for: the lookup's timeout is
+					// already running (#502).
+					if err := limiterFrom(dialCtx).Charge(dialCtx); err != nil {
 						return nil, err
 					}
 				}

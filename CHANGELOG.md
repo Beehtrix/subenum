@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the finished results cannot replace the `-o` file at the end of a run (the file is open in a program that locks it, or is a single bind-mounted file), the temporary file that holds them is kept and the error names it, instead of the output being deleted. The same goes for the `-stats`, `-sarif` and `-inconclusive` files and the TUI's output file (#499).
 - A run that reads `-exclude-file`, `-r` or `-takeover-providers` from stdin no longer saves a resume state: the resumed run could not read them again, and with `-exclude-file -` it queried names the first run had ruled out of scope. The notice names the flag (#500).
 - `-resume` with text on stdout and a JSONL, JSON or CSV `-o` file: the names found before the stop keep their records in the file the resumed run writes. The state kept names only, so those lines had no records (#501).
+- Under `-rate`, a query a lookup sends beyond the ones reserved for it (the retry after REFUSED or SERVFAIL, the TCP retry after a truncated answer) no longer waits for a rate slot while the lookup's timeout runs. With a queue longer than `-timeout` the wait used up the timeout, so truncated answers were never fetched and refusals and server failures were counted as timeouts. The query is now sent at once and the slot is taken from the reservations after it, so the average rate is unchanged (#502).
 
 ## [0.14.0] - 2026-12-09
 

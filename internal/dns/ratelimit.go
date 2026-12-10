@@ -151,12 +151,41 @@ func (l *RateLimiter) Wait(ctx context.Context) error {
 	return sleepUntil(ctx, slot)
 }
 
+// Charge takes one slot without waiting for it: the caller sends at once,
+// and every later reservation moves back by one interval, so the average
+// rate still holds. It is for a query sent inside a lookup's timeout, beyond
+// the ones reserved before it started (Go's own retry after SERVFAIL or
+// REFUSED, the TCP retry after a truncated answer): sleeping behind a long
+// queue there would use up the timeout and record the lookup as a timeout
+// instead of what the server answered (#502). Like Wait, it reserves nothing
+// and returns ErrPastDeadline when the slot would come at or after the send
+// deadline on ctx.
+func (l *RateLimiter) Charge(ctx context.Context) error {
+	if l == nil {
+		return ctx.Err()
+	}
+	deadline := sendDeadlineFrom(ctx)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	slot := l.next
+	if now := time.Now(); slot.Before(now) {
+		slot = now
+	}
+	if !deadline.IsZero() && !slot.Before(deadline) {
+		return ErrPastDeadline
+	}
+	l.next = slot.Add(l.interval)
+	l.reserved++
+	return ctx.Err()
+}
+
 type limiterKey struct{}
 
 // WithLimiter attaches l to ctx. Every lookup ResolveTypes performs under that
 // ctx (scan jobs, retries, wildcard probes, the preflight) first takes one slot
 // per DNS query it is about to send, before its own timeout starts, so waiting
-// for the rate can never turn into a spurious timeout.
+// for the rate can never turn into a spurious timeout. A query the lookup
+// sends beyond those is charged a slot without waiting (Charge).
 func WithLimiter(ctx context.Context, l *RateLimiter) context.Context {
 	if l == nil {
 		return ctx

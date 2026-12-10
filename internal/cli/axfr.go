@@ -81,21 +81,21 @@ func (a targetAXFR) allWalked() []string {
 // rules out of scope are neither resolved nor contacted (#372), and the walk
 // neither returns nor asks about names it rules out. deadline is when
 // -max-duration runs out (zero for none).
-func zoneTransfer(ctx context.Context, f cliFlags, port, target string, saved *resumeTarget, info func(string, ...any), skip func(string) bool, deadline time.Time) targetAXFR {
+func zoneTransfer(ctx context.Context, f cliFlags, attempts int, port, target string, saved *resumeTarget, info func(string, ...any), skip func(string) bool, deadline time.Time) targetAXFR {
 	if saved != nil && saved.AXFRDone {
 		res := targetAXFR{names: saved.AXFR, allowed: saved.AXFRServers, denial: dns.Denial(saved.Denial), done: true,
 			walked: saved.NSEC, walkStop: saved.NSECStop, walkResume: saved.NSECResume, walkedLate: saved.NSECLate}
-		// A walk a network failure ended goes on from where it stopped,
+		// A walk a network failure or the time budget ended goes on from where it stopped (#538),
 		// while the main pass can still test what it lists (#482).
 		if f.nsecWalk && saved.NSECResume != "" && !saved.Done && !saved.MainDone {
-			resumeWalk(ctx, f, port, target, &res, info, skip, deadline)
+			resumeWalk(ctx, f, attempts, port, target, &res, info, skip, deadline)
 		}
 		return res
 	}
 	if saved != nil && saved.Done {
 		return targetAXFR{} // finished before the interrupt: not scanned again (#315)
 	}
-	ask := zoneAsk(f, port, info, skip, deadline)
+	ask := zoneAsk(f, attempts, port, info, skip, deadline)
 	r := axfr.Try(ctx, target, ask.Options())
 	res := targetAXFR{names: r.Names, allowed: r.Allowed, tried: r.Tried, denial: r.Denial, queries: r.Queries, done: true, err: r.Err,
 		walked: r.Walked, walkStop: r.WalkStop, walkResume: r.WalkResume}
@@ -114,8 +114,11 @@ func zoneTransfer(ctx context.Context, f cliFlags, port, target string, saved *r
 }
 
 // zoneAsk is the request -axfr and -nsec-walk make of a target's name
-// servers, with the run's bounds.
-func zoneAsk(f cliFlags, port string, info func(string, ...any), skip func(string) bool, deadline time.Time) axfr.Ask {
+// servers, with the run's bounds. attempts is the run's resolved -attempts
+// (the deprecated -retries included), the same count its lookups use: the
+// raw flag values can both be set, by the command line and the config file
+// or environment, and only one of them counts (#538).
+func zoneAsk(f cliFlags, attempts int, port string, info func(string, ...any), skip func(string) bool, deadline time.Time) axfr.Ask {
 	ask := axfr.Ask{
 		Transfer: f.axfr, // -nsec-walk alone asks for no transfer
 		Walk:     f.nsecWalk,
@@ -127,7 +130,7 @@ func zoneAsk(f cliFlags, port string, info func(string, ...any), skip func(strin
 		// packet need not end it (#482).
 		MaxQueries: f.maxQueries,
 		Rate:       f.rate,
-		Attempts:   max(f.attempts, f.retries, 1),
+		Attempts:   max(attempts, 1),
 		Deadline:   deadline,
 		Skip:       skip,
 		Info:       info,
@@ -149,8 +152,8 @@ func zoneAsk(f cliFlags, port string, info func(string, ...any), skip func(strin
 // saved stop reason. The transfers are not asked for again. When the name
 // servers cannot be reached this time either, res keeps its resume point
 // for the next run.
-func resumeWalk(ctx context.Context, f cliFlags, port, target string, res *targetAXFR, info func(string, ...any), skip func(string) bool, deadline time.Time) {
-	ask := zoneAsk(f, port, info, skip, deadline)
+func resumeWalk(ctx context.Context, f cliFlags, attempts int, port, target string, res *targetAXFR, info func(string, ...any), skip func(string) bool, deadline time.Time) {
+	ask := zoneAsk(f, attempts, port, info, skip, deadline)
 	ask.Transfer, ask.WalkAfter = false, res.walkResume
 	info("Resuming the NSEC walk of %s after %s (the interrupted run's walk stopped: %s)", target, res.walkResume, res.walkStop)
 	r := axfr.Try(ctx, target, ask.Options())

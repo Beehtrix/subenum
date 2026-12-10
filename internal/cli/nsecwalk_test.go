@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TMHSDigital/subenum/examples/labs"
 	"github.com/TMHSDigital/subenum/internal/candidates"
@@ -155,5 +158,85 @@ func TestE2EResumeContinuesNSECWalk(t *testing.T) {
 	st := resumeState{Targets: []resumeTarget{{Domain: "lab.example", NSECLate: []string{"vpn", "bad name!"}, NSECResume: "mail.lab.example.net"}}}
 	if dropped := st.sanitize(nil); dropped != 2 || !slices.Equal(st.Targets[0].NSECLate, []string{"vpn"}) || st.Targets[0].NSECResume != "" {
 		t.Errorf("sanitized state %+v (%d dropped), want the bad name and the resume point outside the target dropped", st.Targets[0], dropped)
+	}
+}
+
+// TestE2EResumeContinuesNSECWalkAfterMaxDuration covers #538: a walk that
+// -max-duration stopped is continued by the resumed run from where it
+// stopped, so a zone whose chain takes longer than the budget is listed in
+// full over several runs. The state the resumed run started from is removed
+// when it saves a new one under another name.
+func TestE2EResumeContinuesNSECWalkAfterMaxDuration(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state.json")
+	zone := writeFile(t, "lab8.zone", lab8(t))
+	wl := writeFile(t, "w.txt", "www\n")
+	// Four walk steps a second against a budget of 700 ms: the walk lists
+	// two or three of the zone's six names.
+	code, out := runCLIMerged(t, "-nsec-walk", "-simulate-zone", zone, "-w", wl, "-format", "jsonl", "-progress=false",
+		"-rate", "4", "-max-duration", "700ms", "-state", state, "lab.example")
+	var st resumeState
+	data, err := os.ReadFile(state)
+	if err != nil || json.Unmarshal(data, &st) != nil || len(st.Targets) != 1 {
+		t.Fatalf("the stopped run (exit %d) saved no usable state: %v\n%s", code, err, out)
+	}
+	tg := st.Targets[0]
+	if tg.NSECStop != "the time budget ran out" || tg.NSECResume == "" || len(tg.NSEC) == 0 || len(tg.NSEC) >= 6 {
+		t.Fatalf("saved walk: %d names, stop %q, resume point %q; want part of the zone, the time budget and a resume point\n%s", len(tg.NSEC), tg.NSECStop, tg.NSECResume, out)
+	}
+
+	// Resumed from a copy under another name, as after a rename.
+	moved := filepath.Join(dir, "monday.json")
+	if err := os.Rename(state, moved); err != nil {
+		t.Fatal(err)
+	}
+	code, out = runCLIMerged(t, "-resume", moved, "-rate", "0", "-max-duration", "1h")
+	if code != exitOK || !strings.Contains(out, "Resuming the NSEC walk of lab.example after "+tg.NSECResume) {
+		t.Fatalf("resume: exit %d, want the walk resumed after %s\n%s", code, tg.NSECResume, out)
+	}
+	got := seenResults(t, lastJSONLines(out))
+	for _, name := range []string{"mail.lab.example", "ns1.lab.example", "payroll-archive.lab.example", "qa.build-farm.lab.example", "vpn.lab.example", "www.lab.example"} {
+		if _, ok := got[name]; !ok {
+			t.Errorf("%s was not found over the two runs: %v", name, got)
+		}
+	}
+}
+
+// TestE2EResumedRunReplacesItsState covers #538: a resumed run that stops
+// again saves its state under the replayed -state name and removes the file
+// it was resumed from, which would otherwise describe an earlier position.
+func TestE2EResumedRunReplacesItsState(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	state, moved := filepath.Join(dir, "state.json"), filepath.Join(dir, "monday.json")
+	wl := writeFile(t, "wl.txt", hostWords(200))
+	stop := []string{"-t", "2", "-rate", "50", "-max-duration", "400ms"}
+	code, out := runCLIMerged(t, append([]string{"-simulate", "-seed", "3", "-progress=false", "-state", state, "-w", wl, "example.com"}, stop...)...)
+	if err := os.Rename(state, moved); err != nil {
+		t.Fatalf("the stopped run (exit %d) saved no state: %v\n%s", code, err, out)
+	}
+	_, out = runCLIMerged(t, "-resume", moved, "-rate", "50", "-max-duration", "400ms")
+	if _, err := os.Stat(state); err != nil {
+		t.Fatalf("the run that stopped again saved no state: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(moved); !os.IsNotExist(err) {
+		t.Errorf("the state the run was resumed from is still there (err %v)\n%s", err, out)
+	}
+	if !strings.Contains(out, "the state this run resumed from") {
+		t.Errorf("the removal is not announced:\n%s", out)
+	}
+}
+
+// TestZoneAskUsesTheResolvedAttempts covers #538: the walk's attempt count
+// is the run's resolved -attempts, not the larger of the raw -attempts and
+// -retries values, which the command line and the config file can both set.
+func TestZoneAskUsesTheResolvedAttempts(t *testing.T) {
+	f := cliFlags{nsecWalk: true, attempts: 1, retries: 5, timeoutMs: 1000}
+	if got := zoneAsk(f, 1, "53", nil, nil, time.Time{}).Attempts; got != 1 {
+		t.Errorf("attempts %d with -attempts 1 resolved over retries 5, want 1", got)
+	}
+	if got := zoneAsk(f, 0, "53", nil, nil, time.Time{}).Attempts; got != 1 {
+		t.Errorf("attempts %d for an unresolved count, want at least 1", got)
 	}
 }

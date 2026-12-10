@@ -1151,6 +1151,14 @@ func (s *session) finish(ctx context.Context) int {
 		// same goes for an -o file that is also the -seeds or -hosts file: the
 		// resumed run checks that it has not changed (#513).
 		if saveResumeState(s) {
+			// The state this run resumed from now describes an earlier
+			// position: left beside the new one, resuming it again would
+			// repeat the work done since (#538).
+			if s.resume != nil && !samePath(s.resume.path, f.stateFile) {
+				if err := os.Remove(s.resume.path); err == nil {
+					out.Info("Removed %s, the state this run resumed from: %s replaces it", s.resume.path, f.stateFile)
+				}
+			}
 			for _, rf := range s.files {
 				switch flag := s.resumeInput(rf.path); flag {
 				case "":

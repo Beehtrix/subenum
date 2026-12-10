@@ -57,9 +57,11 @@ type WalkResult struct {
 	// "" when it listed the whole zone.
 	Stop string
 	// Resume is set when a network failure ended the walk (a timeout, a
-	// refused connection): the last name of the chain it reached, which a
-	// later walk can go on from as WalkOptions.After (#482). "" when the
-	// walk finished, or stopped for a reason asking again would not change.
+	// refused connection), or its time budget or a cancellation did (#538):
+	// the last name of the chain it reached, which a later walk, with a new
+	// budget, can go on from as WalkOptions.After (#482). "" when the walk
+	// finished, or stopped for a reason asking again would not change (its
+	// limit of queries, a malformed chain).
 	Resume string
 }
 
@@ -93,13 +95,13 @@ func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res Walk
 	for {
 		switch {
 		case ctx.Err() != nil:
-			res.Stop = ctx.Err().Error()
+			res.Stop, res.Resume = ctx.Err().Error(), owner
 			return res
 		case res.Queries >= int64(limit):
 			res.Stop = fmt.Sprintf("it reached its limit of %d queries", limit)
 			return res
 		case !o.Deadline.IsZero() && !time.Now().Before(o.Deadline):
-			res.Stop = "the time budget ran out"
+			res.Stop, res.Resume = "the time budget ran out", owner
 			return res
 		}
 		qname := walkQueryName(owner, zone, o.Skip)

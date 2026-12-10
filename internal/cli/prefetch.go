@@ -38,7 +38,7 @@ func (s *session) startLookup(ctx context.Context, target string, saved *resumeT
 		var transfer sync.WaitGroup
 		if (s.f.axfr || s.f.nsecWalk) && !l.deferred {
 			transfer.Go(func() {
-				l.axfr = zoneTransfer(ctx, s.f, s.a.transferPort(), target, saved, l.axfrLines.Info, scan.Excluder(s.in.excludes), s.in.deadline)
+				l.axfr = zoneTransfer(ctx, s.f, s.in.maxAttempts, s.a.transferPort(), target, saved, l.axfrLines.Info, scan.Excluder(s.in.excludes), s.in.deadline)
 			})
 		}
 		l.sources = passiveNames(ctx, s.in.sources, target, saved, l.sourceLines.Info, s.a.sourceURLs)
@@ -57,7 +57,7 @@ func (s *session) finishLookup(ctx context.Context, l *targetLookup, target stri
 		return
 	}
 	l.deferred = false
-	l.axfr = zoneTransfer(ctx, s.f, s.a.transferPort(), target, saved, l.axfrLines.Info, scan.Excluder(s.in.excludes), s.in.deadline)
+	l.axfr = zoneTransfer(ctx, s.f, s.in.maxAttempts, s.a.transferPort(), target, saved, l.axfrLines.Info, scan.Excluder(s.in.excludes), s.in.deadline)
 }
 
 // lookahead holds the lookup started for the next -dL target while the

@@ -191,3 +191,32 @@ func TestWalkNSECCountsTruncatedSteps(t *testing.T) {
 		t.Errorf("MaxQueries 3: stop %q, want the limit named", res.Stop)
 	}
 }
+
+// TestWalkNSECResumesAfterItsTimeBudget covers #538: a walk its time budget
+// ended says where it stopped, and a later walk goes on from there with a
+// budget of its own, so the two together list the zone.
+func TestWalkNSECResumesAfterItsTimeBudget(t *testing.T) {
+	t.Parallel()
+	srv, _ := chainServer(t, testChain, nil)
+	// Five steps a second against a budget of half a second: the walk gets
+	// a few names in and no further.
+	first := WalkNSEC(context.Background(), srv.Addr, "example.test",
+		WalkOptions{Timeout: 5 * time.Second, Limiter: NewRateLimiter(5), Deadline: time.Now().Add(500 * time.Millisecond)})
+	if first.Stop != "the time budget ran out" || first.Resume == "" || len(first.Names) == 0 || len(first.Names) >= 5 {
+		t.Fatalf("first walk = %+v, want some names, the time budget as the stop and a resume point", first)
+	}
+	second := WalkNSEC(context.Background(), srv.Addr, "example.test", WalkOptions{Timeout: 5 * time.Second, After: first.Resume})
+	if second.Stop != "" || second.Resume != "" {
+		t.Fatalf("second walk = %+v, want it to reach the apex", second)
+	}
+	all := slices.Sorted(slices.Values(slices.Concat(first.Names, second.Names)))
+	if want := []string{"a.corp", "api", "corp", "vpn.corp", "www"}; !slices.Equal(all, want) {
+		t.Errorf("the two walks listed %v, want %v with no name twice", all, want)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if res := WalkNSEC(ctx, srv.Addr, "example.test", WalkOptions{Timeout: time.Second, After: "corp.example.test"}); res.Resume != "corp.example.test" || res.Queries != 0 {
+		t.Errorf("cancelled walk = %+v, want its starting point kept as the resume point and no query", res)
+	}
+}

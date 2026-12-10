@@ -485,6 +485,16 @@ func worse(cur, next error) error {
 	return cur
 }
 
+// partlyValid reports whether err is Go's resolver saying that it left out
+// records with invalid names from an answer that also held n valid ones.
+// Those are kept: the zone being scanned chooses its record values, and one
+// bad host among them must not hide the rest (its name servers, say, from
+// the dangling-delegation check) or count as a failed lookup (#536).
+func partlyValid(err error, n int) bool {
+	var de *net.DNSError
+	return n > 0 && errors.As(err, &de) && de.Err == "DNS response contained records which contain invalid names"
+}
+
 func lookupType(ctx context.Context, resolver *net.Resolver, name, domain, t string) ([]Record, error) {
 	switch t {
 	case "A", "AAAA":
@@ -501,7 +511,7 @@ func lookupType(ctx context.Context, resolver *net.Resolver, name, domain, t str
 	case "NS":
 		// NS records exist only where a zone is delegated (#194).
 		nss, err := resolver.LookupNS(ctx, name)
-		if err != nil {
+		if err != nil && !partlyValid(err, len(nss)) {
 			return nil, err
 		}
 		recs := make([]Record, 0, len(nss))
@@ -511,7 +521,7 @@ func lookupType(ctx context.Context, resolver *net.Resolver, name, domain, t str
 		return recs, nil
 	case "MX":
 		mxs, err := resolver.LookupMX(ctx, name)
-		if err != nil {
+		if err != nil && !partlyValid(err, len(mxs)) {
 			return nil, err
 		}
 		recs := make([]Record, 0, len(mxs))
@@ -533,7 +543,7 @@ func lookupType(ctx context.Context, resolver *net.Resolver, name, domain, t str
 		// SRV records sit at service names such as _sip._tcp.example.com,
 		// which an empty service and protocol look up as given (#419).
 		_, srvs, err := resolver.LookupSRV(ctx, "", "", name)
-		if err != nil {
+		if err != nil && !partlyValid(err, len(srvs)) {
 			return nil, err
 		}
 		recs := make([]Record, 0, len(srvs))
@@ -618,7 +628,9 @@ func (l Lookup) Resolve(ctx context.Context, domain string) ([]Record, Outcome) 
 // Such an answer is tried again like a failed one, and a complete answer on
 // a later attempt replaces it. When every attempt stays partial, the records
 // of the last partial answer are returned as OutcomeFound with partial set,
-// so the caller can tell that records of a type may be missing.
+// so the caller can tell that records of a type may be missing. A later
+// attempt that says the name does not exist does not erase records an
+// earlier one saw: they are returned as that partial answer (#536).
 func (l Lookup) ResolvePartial(ctx context.Context, domain string) (records []Record, outcome Outcome, partial bool) {
 	maxAttempts := max(l.Attempts, 1)
 	last := OutcomeOther
@@ -648,9 +660,7 @@ func (l Lookup) ResolvePartial(ctx context.Context, domain string) (records []Re
 			last = OutcomeNXDomain
 		}
 		switch last {
-		case OutcomeNXDomain:
-			return nil, last, false
-		case OutcomeCanceled:
+		case OutcomeNXDomain, OutcomeCanceled:
 			return settle(last)
 		}
 		if attempt < maxAttempts-1 {

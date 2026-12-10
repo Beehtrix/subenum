@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -76,5 +77,71 @@ func TestLookupsDoNotReadTheHostsFile(t *testing.T) {
 	}
 	if n := srv.QueriesFor("1.0.0.127.in-addr.arpa", dnsmessage.TypePTR); n != 1 {
 		t.Errorf("%d PTR queries for 127.0.0.1 reached the resolver, want 1", n)
+	}
+}
+
+// TestValidRecordsSurviveAnInvalidOne covers #536: one NS or MX host that is
+// not a valid name does not cost a name its valid records of that type, or
+// turn the lookup into a failure.
+func TestValidRecordsSurviveAnInvalidOne(t *testing.T) {
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Name != "zone.example.test" {
+			return dnstest.NXDomain
+		}
+		return dnstest.Reply{
+			NS: []string{"ns1.example.test", "bad*ns.example.test"},
+			MX: []string{"10 mail.example.test", "20 bad*host.example.test"},
+		}
+	})
+	l := Lookup{Resolver: NewResolver(2*time.Second, srv.Addr), Timeout: 2 * time.Second, Attempts: 1, Types: []string{"NS", "MX"}}
+	recs, _, err := l.ResolveTypes(context.Background(), "zone.example.test")
+	want := []Record{{Type: "NS", Value: "ns1.example.test"}, {Type: "MX", Value: "10 mail.example.test"}}
+	if err != nil || len(recs) != 2 || recs[0] != want[0] || recs[1] != want[1] {
+		t.Errorf("records %v, error %v; want %v and no error", recs, err, want)
+	}
+}
+
+// TestResolvePartialKeepsRecordsOverALaterNegative covers #536: records an
+// attempt saw, with another type unanswered, are not erased by a later
+// attempt on which the resolver says the name does not exist.
+func TestResolvePartialKeepsRecordsOverALaterNegative(t *testing.T) {
+	var aQueries atomic.Int64
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch q.Type {
+		case dnsmessage.TypeA:
+			if aQueries.Add(1) == 1 {
+				return dnstest.Reply{A: []string{"192.0.2.1"}}
+			}
+		case dnsmessage.TypeAAAA:
+			if aQueries.Load() <= 1 {
+				return dnstest.Dropped // the first attempt's AAAA times out
+			}
+		}
+		return dnstest.NXDomain
+	})
+	l := Lookup{Resolver: NewResolver(300*time.Millisecond, srv.Addr), Timeout: 300 * time.Millisecond, Attempts: 2, Types: []string{"A", "AAAA"}}
+	recs, outcome, partial := l.ResolvePartial(context.Background(), "www.example.test")
+	if len(recs) != 1 || recs[0] != (Record{Type: "A", Value: "192.0.2.1"}) || outcome != OutcomeFound || !partial {
+		t.Errorf("records %v, outcome %v, partial %v; want the A record of the first attempt, found and partial", recs, outcome, partial)
+	}
+}
+
+// TestRateReadsBackAsSet covers #536: the interval is rounded down to whole
+// nanoseconds, and a rate computed back from it could be one higher.
+func TestRateReadsBackAsSet(t *testing.T) {
+	if got := NewRateLimiter(60001).Rate(); got != 60001 {
+		t.Errorf("NewRateLimiter(60001).Rate() = %d", got)
+	}
+	l := NewAdjustableRateLimiter(0)
+	if got := l.Rate(); got != 0 {
+		t.Errorf("an unlimited limiter reads %d", got)
+	}
+	l.SetRate(60001)
+	if got := l.Rate(); got != 60001 {
+		t.Errorf("after SetRate(60001), Rate() = %d", got)
+	}
+	l.SetRate(0)
+	if got := l.Rate(); got != 0 {
+		t.Errorf("after SetRate(0), Rate() = %d", got)
 	}
 }

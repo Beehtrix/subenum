@@ -15,6 +15,7 @@ type RateLimiter struct {
 	mu       sync.Mutex
 	next     time.Time
 	interval time.Duration
+	rate     int   // the rate as it was set; interval is rounded from it
 	reserved int64 // slots handed out; read by tests
 }
 
@@ -28,7 +29,7 @@ func NewRateLimiter(perSecond int) *RateLimiter {
 	if interval <= 0 {
 		interval = time.Nanosecond
 	}
-	return &RateLimiter{interval: interval}
+	return &RateLimiter{interval: interval, rate: perSecond}
 }
 
 // NewAdjustableRateLimiter is NewRateLimiter whose result is never nil, so
@@ -46,13 +47,15 @@ func (l *RateLimiter) SetRate(perSecond int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if perSecond <= 0 {
-		l.interval = 0
+		l.interval, l.rate = 0, 0
 		return
 	}
-	l.interval = max(time.Second/time.Duration(perSecond), time.Nanosecond)
+	l.interval, l.rate = max(time.Second/time.Duration(perSecond), time.Nanosecond), perSecond
 }
 
-// Rate returns the current rate in events per second, 0 when unlimited.
+// Rate returns the current rate in events per second, 0 when unlimited: the
+// rate as it was set, since the interval is rounded down to whole
+// nanoseconds and can read back one higher (#536).
 func (l *RateLimiter) Rate() int {
 	if l == nil {
 		return 0
@@ -61,6 +64,9 @@ func (l *RateLimiter) Rate() int {
 	defer l.mu.Unlock()
 	if l.interval <= 0 {
 		return 0
+	}
+	if l.rate > 0 {
+		return l.rate
 	}
 	return int(time.Second / l.interval)
 }

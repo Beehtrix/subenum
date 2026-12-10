@@ -189,3 +189,28 @@ func TestTryMergesTheSameZone(t *testing.T) {
 		t.Errorf("a cap was reported for 10 names:\n%s", all)
 	}
 }
+
+// TestTrySaysWhenNoNameServerResolves covers #536: when the NS lookup
+// answers but none of the hosts has an address, no server was asked, and
+// the attempt says so instead of ending as if every server had refused.
+func TestTrySaysWhenNoNameServerResolves(t *testing.T) {
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Type == dnsmessage.TypeNS && q.Name == "example.test" {
+			return dnstest.Reply{NS: []string{"ns1.example.test", "ns2.example.test"}}
+		}
+		return dnstest.NXDomain
+	})
+	_, port, err := net.SplitHostPort(srv.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Try(context.Background(), "example.test", Options{Resolver: srv.Addr, Port: port, Timeout: 2 * time.Second})
+	if want := "none of the name servers of example.test could be resolved"; r.Err != want || r.Tried != 0 {
+		t.Errorf("Err %q, tried %d; want %q and no address asked", r.Err, r.Tried, want)
+	}
+	r = Try(context.Background(), "example.test", Options{Resolver: srv.Addr, Port: port, Timeout: 2 * time.Second,
+		Skip: func(host string) bool { return strings.HasSuffix(host, ".example.test") }})
+	if want := "all name servers of example.test are out of scope"; r.Err != want {
+		t.Errorf("Err %q with every name server excluded, want %q", r.Err, want)
+	}
+}

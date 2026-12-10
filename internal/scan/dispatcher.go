@@ -68,6 +68,8 @@ type dispatcher struct {
 	// first built.
 	unbuilt    *unbuiltTables
 	repeatWalk []int
+	// repeatPrefixes are the entries repeatWalk indexes, by name.
+	repeatPrefixes map[string]struct{}
 	// rrepeatWalk is repeatWalk for RecursiveEntries (#403).
 	rrepeatWalk []int
 
@@ -361,20 +363,26 @@ func (d *dispatcher) stopAdmitting() {
 		d.remaining -= n
 	}
 	d.follows, d.fhead = nil, 0
+	// A candidate still to be generated that was already tested, or counted
+	// as skipped, as a FollowRecords target is not one more name left
+	// untested: next would pass over it (#536).
 	switch {
 	case d.visited == nil && d.cfg.scope.empty():
-		d.skipped += d.remaining
+		d.skipped += d.remaining - d.followedAhead(nil)
 	case !d.multiLabel:
 		d.countUnbuilt()
+		d.skipped -= d.followedAhead(nil)
 	case d.cfg.scope.empty():
 		d.countUnbuiltRepeats()
+		// The entries that can begin a repeat were checked one by one.
+		d.skipped -= d.followedAhead(d.repeatPrefixes)
 	default:
 		for _, e := range d.frontier[d.head:] {
 			entries := d.cfg.entriesAt(e.depth)
 			for i := e.next; i < entries.len(); i++ {
 				entry := entries.at(i)
 				name := entry + "." + e.parent
-				if !d.firstVisit(entry, name, e.depth) {
+				if !d.firstVisit(entry, name, e.depth) || d.followed(name, e.depth) {
 					continue
 				}
 				if d.cfg.scope.excluded(name) {
@@ -388,6 +396,66 @@ func (d *dispatcher) stopAdmitting() {
 	d.remaining = 0
 	d.capped = true
 	d.frontier, d.head = nil, 0
+}
+
+// followed reports whether name, a candidate at depth, was already taken as
+// a FollowRecords target: tested, or counted as skipped. Only candidates
+// below the root can be; a root entry is never a target.
+func (d *dispatcher) followed(name string, depth int) bool {
+	if depth <= 1 || d.followSeen == nil {
+		return false
+	}
+	_, ok := d.followSeen[name]
+	return ok
+}
+
+// followedAhead counts the candidates the queued expansions have yet to
+// generate that are FollowRecords targets already (see followed), leaving
+// out those whose entry is in except, which the caller checked itself. The
+// targets are few, so each is matched against the queued parents; no
+// candidate is built.
+func (d *dispatcher) followedAhead(except map[string]struct{}) int {
+	if len(d.followSeen) == 0 {
+		return 0
+	}
+	queued := make(map[string]*expansion)
+	for i := d.head; i < len(d.frontier); i++ {
+		if e := &d.frontier[i]; e.depth > 1 {
+			queued[e.parent] = e
+		}
+	}
+	if len(queued) == 0 {
+		return 0
+	}
+	n := 0
+	for name := range d.followSeen {
+		for i := 0; i < len(name); i++ {
+			if name[i] != '.' {
+				continue
+			}
+			e, ok := queued[name[i+1:]]
+			if !ok {
+				continue
+			}
+			entry := name[:i]
+			if _, isEntry := d.deepSet[entry]; !isEntry {
+				continue
+			}
+			if _, checked := except[entry]; checked {
+				continue
+			}
+			// An expansion under way has generated its first entries.
+			entries := d.cfg.entriesAt(e.depth)
+			generated := false
+			for j := 0; j < e.next && !generated; j++ {
+				generated = entries.at(j) == entry
+			}
+			if !generated {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // countUnbuilt splits the candidates not yet generated into excluded and
@@ -469,6 +537,7 @@ func (d *dispatcher) countUnbuiltRepeats() {
 				}
 			}
 		}
+		d.repeatPrefixes = prefixes
 		d.repeatWalk = prefixWalk(prefixes, d.cfg.roots())
 		if d.cfg.RecursiveEntries != nil {
 			d.rrepeatWalk = prefixWalk(prefixes, entryList{base: d.cfg.RecursiveEntries})
@@ -483,7 +552,7 @@ func (d *dispatcher) countUnbuiltRepeats() {
 		first, _ := slices.BinarySearch(walk, e.next)
 		for _, i := range walk[first:] {
 			entry := entries.at(i)
-			if !d.firstVisit(entry, entry+"."+e.parent, e.depth) {
+			if name := entry + "." + e.parent; !d.firstVisit(entry, name, e.depth) || d.followed(name, e.depth) {
 				repeats++
 			}
 		}

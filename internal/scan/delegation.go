@@ -128,9 +128,6 @@ func (p *parentZone) servers(ctx context.Context) (endpoints []string, errMsg st
 			}
 		}
 	}
-	if len(p.endpoints) == 0 {
-		p.err = "none of the name servers of " + cfg.Domain + " could be resolved"
-	}
 	p.resolved = true
 	return p.endpoints, p.err, false
 }

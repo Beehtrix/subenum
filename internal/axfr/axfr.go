@@ -127,7 +127,8 @@ type NameServer struct {
 // resolve. Each lookup first takes its slots of the rate limiter on ctx
 // (dns.WithLimiter), one for the NS lookup and two (A and AAAA) per host, so
 // a scan can pace them by -rate (#406). It returns how many queries it sent,
-// and why no name server could be found ("" when some were).
+// and why no name server can be asked ("" when some can): the NS lookup
+// failed or gave none, none could be resolved, or all are out of scope.
 func NameServers(ctx context.Context, resolver *net.Resolver, target string, o Options) (servers []NameServer, queries int64, errMsg string) {
 	if err := dns.WaitRate(ctx, 1); err != nil {
 		return nil, 0, "name server lookup failed: " + err.Error()
@@ -149,10 +150,12 @@ func NameServers(ctx context.Context, resolver *net.Resolver, target string, o O
 	if len(found) > MaxServers {
 		found = found[:MaxServers]
 	}
+	skipped := 0
 	for _, ns := range found {
 		host := strings.ToLower(strings.TrimSuffix(ns.Host, "."))
 		if o.Skip != nil && o.Skip(host) {
 			logf(o.Debug, "-axfr: skipping name server %s: it is out of scope", host)
+			skipped++
 			continue
 		}
 		if err := dns.WaitRate(ctx, 2); err != nil {
@@ -171,6 +174,13 @@ func NameServers(ctx context.Context, resolver *net.Resolver, target string, o O
 			addrs = addrs[:AddrsPerServer]
 		}
 		servers = append(servers, NameServer{Host: host, Addrs: addrs})
+	}
+	if len(servers) == 0 && ctx.Err() == nil {
+		// Not "every server refused": none was asked (#536).
+		if skipped == len(found) {
+			return nil, queries, "all name servers of " + target + " are out of scope"
+		}
+		return nil, queries, "none of the name servers of " + target + " could be resolved"
 	}
 	return servers, queries, ""
 }

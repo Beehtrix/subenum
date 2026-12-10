@@ -237,3 +237,43 @@ func TestRecursiveFollowExpandsEarlyTarget(t *testing.T) {
 		}
 	}
 }
+
+// TestFollowedNamesAreNotSkippedTwice covers #536: a FollowRecords target
+// tested before its parent was found is not counted as skipped when a
+// budget stops the scan with that parent's children still to be generated.
+func TestFollowedNamesAreNotSkippedTwice(t *testing.T) {
+	for name, cfg := range map[string]Config{
+		"no exclusions":               {},
+		"with exclusions":             {Exclude: []string{"zzz.example.com"}},
+		"multi-label":                 {RecursiveEntries: []string{"x", "y", "a.b"}},
+		"multi-label with exclusions": {RecursiveEntries: []string{"x", "y", "a.b"}, Exclude: []string{"zzz.example.com"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg.Entries, cfg.Recursive, cfg.FollowRecords, cfg.MaxQueries = []string{"www", "api"}, true, true, 3
+			children := 3
+			if cfg.RecursiveEntries == nil {
+				cfg.RecursiveEntries, children = []string{"x", "y"}, 2
+			}
+			d := testDispatcher(cfg, 2)
+			if j, _ := d.next(); j.domain != "www.example.com" {
+				t.Fatalf("first job %s", j.domain)
+			}
+			// www names x.api, which is tested now; api is found after it.
+			d.follow([]string{"x.api.example.com"})
+			if j, _ := d.next(); j.domain != "x.api.example.com" || !j.followed {
+				t.Fatalf("second job %+v, want the followed x.api.example.com", j)
+			}
+			if j, _ := d.next(); j.domain != "api.example.com" {
+				t.Fatalf("third job %s", j.domain)
+			}
+			d.expand(job{domain: "api.example.com", depth: 1})
+			if _, ok := d.next(); ok {
+				t.Fatal("a fourth job was admitted past the budget of 3")
+			}
+			// Of api's children, x.api was tested; the others were not.
+			if want := children - 1; d.skipped != want || d.admitted != 3 {
+				t.Errorf("skipped %d, admitted %d; want %d skipped and 3 admitted", d.skipped, d.admitted, want)
+			}
+		})
+	}
+}

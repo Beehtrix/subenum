@@ -209,13 +209,19 @@ func compareBaselines(prev, cur baseline, records bool, types []string) baseline
 }
 
 // observe records a found name and says how it differs from the baseline:
-// "added", "changed" (with the baseline's records), or "" for unchanged. A
+// "added", "changed" (with the baseline's records), or "" for unchanged or
+// for a name the run has reported already. A
 // partial answer, where a requested type got no answer (#357), is never
 // "changed": its missing records say nothing about the name.
 func (d *differ) observe(name string, records []dns.Record, partial bool) (change string, previous []dns.Record) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	name = strings.ToLower(name)
+	// Nested -dL targets can both find a name, and each reports it (#408);
+	// it is one name of the run, counted and printed as a change once (#514).
+	if _, again := d.current[name]; again {
+		return "", nil
+	}
 	d.current[name] = struct{}{}
 	if _, seen := d.previous[name]; !seen {
 		d.added++

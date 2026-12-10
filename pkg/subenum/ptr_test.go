@@ -170,8 +170,16 @@ func TestServiceNames(t *testing.T) {
 	if err := (subenum.Config{Domain: "example.test", Types: []string{"CNAME"}, PTR: true}).Validate(); err == nil || !strings.Contains(err.Error(), "PTR") {
 		t.Errorf("PTR without A or AAAA: error %v", err)
 	}
-	// Simulated scans send no queries, so PTR is ignored there.
-	if _, stats, err := subenum.Scan(context.Background(), subenum.Config{Domain: "example.test", Words: []string{"www"}, Simulate: true, Seed: 1, PTR: true}); err != nil || stats.PTRAddresses != 0 {
-		t.Errorf("simulated PTR: %v, PTRAddresses %d", err, stats.PTRAddresses)
+	// Simulated scans send no queries, so PTR is ignored there. The invented
+	// AAAA values are in a documentation range no address scope covers, so
+	// only that rule keeps their PTR queries from being sent (#509).
+	silent := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.NXDomain })
+	_, stats, err := subenum.Scan(context.Background(), subenum.Config{Domain: "example.test", Words: []string{"www", "api", "mail"},
+		Types: []string{"A", "AAAA"}, Simulate: true, Seed: 1, HitRate: 100, PTR: true, Resolver: silent.Addr})
+	if err != nil || stats.PTRAddresses != 0 || stats.Found != 3 {
+		t.Errorf("simulated PTR: %v, PTRAddresses %d, found %d; want no pass over the 3 names found", err, stats.PTRAddresses, stats.Found)
+	}
+	if n := silent.Queries(); n != 0 {
+		t.Errorf("a simulated scan with PTR sent %d DNS queries", n)
 	}
 }

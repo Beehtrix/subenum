@@ -491,3 +491,29 @@ func TestE2EDiffBudgetCountsPTRNames(t *testing.T) {
 		t.Errorf("want the removed-name check limited to 1 of 2 names:\n%s", out)
 	}
 }
+
+// TestE2ESimulatePTRSendsNothing covers #509: in simulation mode -ptr sends
+// no reverse lookups, and says so. The simulated AAAA values are in a
+// documentation range that no address scope leaves out, so the pass's own
+// check of the mode is what keeps their PTR queries off the wire.
+func TestE2ESimulatePTRSendsNothing(t *testing.T) {
+	t.Parallel()
+	srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.NXDomain })
+	code, out := runCLIMerged(t, "-simulate", "-seed", "1", "-hit-rate", "100", "-type", "A,AAAA", "-ptr", "-progress=false",
+		"-dns-server", srv.Addr, "-w", writeFile(t, "wl.txt", "www\napi\nmail\n"), "example.com")
+	if code != exitOK {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if n := srv.Queries(); n != 0 {
+		t.Errorf("a simulated run with -ptr sent %d DNS queries", n)
+	}
+	if !strings.Contains(out, "-ptr sends no reverse lookups in simulation mode") {
+		t.Errorf("the note about -ptr in simulation mode is missing:\n%s", out)
+	}
+	if strings.Contains(out, "PTR pass for") {
+		t.Errorf("a PTR pass ran in simulation mode:\n%s", out)
+	}
+	if !strings.Contains(out, "www.example.com") {
+		t.Errorf("the simulated scan found nothing to look up:\n%s", out)
+	}
+}

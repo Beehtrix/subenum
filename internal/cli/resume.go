@@ -569,8 +569,11 @@ func savedSources(sources []targetSource, scanned bool) map[string][]string {
 // state was saved.
 func saveResumeState(s *session) bool {
 	f, out, prev := s.f, s.out, s.resume
-	if f.wordlists.readsStdin() || f.deepWords.readsStdin() || f.permuteWords.readsStdin() || f.hostsFile == "-" || f.domainList == "-" {
-		out.Info("Not saving resume state: the wordlist, host list or domain list came from stdin")
+	// Any input from stdin, not only the names to scan: a resumed run would
+	// read an empty -exclude-file and query names the first run had ruled
+	// out of scope (#500).
+	if fromStdin := stdinReaders(f); len(fromStdin) > 0 {
+		out.Info("Not saving resume state: %s came from stdin, which a resumed run cannot read again", strings.Join(fromStdin, ", "))
 		return false
 	}
 	inputs, err := inputDigests(f)

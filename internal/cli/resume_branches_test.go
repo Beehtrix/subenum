@@ -182,6 +182,34 @@ func TestE2EStdinWordlistSavesNoState(t *testing.T) {
 	}
 }
 
+// TestE2EStdinExcludeFileSavesNoState covers #500: the exclusions, the
+// resolver list and the takeover providers can come from stdin too, and a
+// resumed run could not read them again, so such a run saves no state and
+// names the flag.
+func TestE2EStdinExcludeFileSavesNoState(t *testing.T) {
+	t.Parallel()
+	wl := writeFile(t, "wl.txt", hostWords(120))
+	for flag, input := range map[string]string{
+		"-exclude-file":       "*.corp.example.com\n",
+		"-takeover-providers": ".example-cdn.net example-cdn\n",
+	} {
+		t.Run(flag, func(t *testing.T) {
+			t.Parallel()
+			state := filepath.Join(t.TempDir(), "state.json")
+			var stdout, stderr bytes.Buffer
+			runWith(runArgs{args: []string{"-simulate", "-seed", "3", "-progress=false", "-t", "2", "-rate", "50", "-max-duration", "400ms",
+				"-state", state, "-w", wl, flag, "-", "example.com"},
+				stdin: strings.NewReader(input), stdout: &stdout, stderr: &stderr})
+			if want := "Not saving resume state: " + flag + " came from stdin"; !strings.Contains(stderr.String(), want) {
+				t.Errorf("stderr lacks %q:\n%s", want, stderr.String())
+			}
+			if _, err := os.Stat(state); !os.IsNotExist(err) {
+				t.Errorf("a state file was written for %s - (err %v)", flag, err)
+			}
+		})
+	}
+}
+
 // TestE2EResumeRecursiveRepeatedInconclusive covers #341 and #401: a
 // -recursive run stopped at depth 2 leaves out of its saved inconclusive
 // list the depth-2 names the resumed run looks up again, as it re-expands

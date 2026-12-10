@@ -6,11 +6,13 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 
+	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/dnstest"
 )
 
@@ -84,5 +86,106 @@ func TestTryAsksNameServersAtOnce(t *testing.T) {
 	}
 	if fmt.Sprint(refused) != fmt.Sprint(hosts) {
 		t.Errorf("refusals reported for %v, want %v in order", refused, hosts)
+	}
+}
+
+// transferZone starts a server for example.test with one name server host
+// per entry of zones; the host's zone transfer gives that entry's names.
+// The hosts share the server's address, so the transfers are told apart by
+// the order they arrive in, which the tests do not depend on.
+func transferZone(t *testing.T, zones ...[]string) Options {
+	t.Helper()
+	var hosts []string
+	for i := range zones {
+		hosts = append(hosts, fmt.Sprintf("ns%d.example.test", i))
+	}
+	var next atomic.Int64
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch {
+		case q.Type == dnsmessage.TypeAXFR:
+			return dnstest.Reply{Transfer: zones[int(next.Add(1)-1)%len(zones)]}
+		case q.Type == dnsmessage.TypeNS && q.Name == "example.test":
+			return dnstest.Reply{NS: hosts}
+		case q.Type == dnsmessage.TypeA:
+			return dnstest.Reply{A: []string{"127.0.0.1"}}
+		}
+		return dnstest.Reply{}
+	})
+	_, port, err := net.SplitHostPort(srv.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Options{Resolver: srv.Addr, Port: port, Timeout: 10 * time.Second}
+}
+
+// names returns n distinct names under example.test, starting at from.
+func names(from, n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("h%06d.example.test", from+i)
+	}
+	return out
+}
+
+// infoLines collects an attempt's Info lines.
+func infoLines(o *Options) *[]string {
+	var mu sync.Mutex
+	lines := &[]string{}
+	o.Info = func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		*lines = append(*lines, fmt.Sprintf(format, args...))
+	}
+	return lines
+}
+
+// TestTryKeepsAStoppedTransfer covers #510: a transfer stopped at the cap
+// on names was still allowed, which is the finding, and its names are used.
+func TestTryKeepsAStoppedTransfer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("transfers more than 100,000 names")
+	}
+	o := transferZone(t, names(0, dns.MaxTransferNames+1000))
+	lines := infoLines(&o)
+	r := Try(context.Background(), "example.test", o)
+	if len(r.Allowed) != 1 || r.Allowed[0] != "ns0.example.test" || len(r.Names) != dns.MaxTransferNames {
+		t.Errorf("allowed %v with %d names (%s); want ns0.example.test and %d", r.Allowed, len(r.Names), r.Err, dns.MaxTransferNames)
+	}
+	all := strings.Join(*lines, "\n")
+	if !strings.Contains(all, "allowed AXFR") || !strings.Contains(all, "it was stopped") {
+		t.Errorf("no line says the transfer was allowed and stopped:\n%s", all)
+	}
+}
+
+// TestTryCapsNamesAcrossNameServers covers #510: the names kept over all
+// name servers are bounded like one transfer's, so several servers cannot
+// add several times as many candidates.
+func TestTryCapsNamesAcrossNameServers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("transfers 120,000 names")
+	}
+	const each = 60_000
+	o := transferZone(t, names(0, each), names(each, each))
+	lines := infoLines(&o)
+	r := Try(context.Background(), "example.test", o)
+	if len(r.Allowed) != 2 || len(r.Names) != dns.MaxTransferNames {
+		t.Errorf("allowed %v with %d names (%s); want both servers and %d names", r.Allowed, len(r.Names), r.Err, dns.MaxTransferNames)
+	}
+	if want := fmt.Sprintf("only the first %d are used", dns.MaxTransferNames); !strings.Contains(strings.Join(*lines, "\n"), want) {
+		t.Errorf("no line says %q:\n%s", want, strings.Join(*lines, "\n"))
+	}
+}
+
+// TestTryMergesTheSameZone: two name servers that give the same names give
+// them once, and nothing is capped.
+func TestTryMergesTheSameZone(t *testing.T) {
+	o := transferZone(t, names(0, 10), names(0, 10))
+	lines := infoLines(&o)
+	r := Try(context.Background(), "example.test", o)
+	if len(r.Allowed) != 2 || len(r.Names) != 10 || r.Names[0] != "h000000" {
+		t.Errorf("allowed %v, names %v (%s); want both servers and the 10 names once", r.Allowed, r.Names, r.Err)
+	}
+	if all := strings.Join(*lines, "\n"); strings.Contains(all, "are used") {
+		t.Errorf("a cap was reported for 10 names:\n%s", all)
 	}
 }

@@ -425,15 +425,16 @@ func TestResumeStateIsChecked(t *testing.T) {
 		return r
 	}
 	good := res("www.example.com", dns.Record{Type: "A", Value: "192.0.2.10"}, dns.Record{Type: "TXT", Value: "x\x1b[2Jy"})
+	good.Takeover = "dangling\x1b[2J" // a marker is checked like a record value (#508)
 	st := resumeState{Args: args, Targets: []resumeTarget{{Domain: "example.com", RootDone: 0, Total: 1,
 		Results: []output.Result{good, res("evil.other.test"), res("bad\x1b.example.com")},
 		Pending: []savedPending{{Name: "victim.other.test", Outcome: "timeout"}, {Name: "secret.example.com", Outcome: "timeout"}},
 	}}}
 	code, out := runCLIMergedWith(t, runArgs{args: []string{"-resume", writeState(t, st)}})
-	if code != exitOK || !strings.Contains(out, "Warning: dropped 5 entries of the resume state") {
+	if code != exitOK || !strings.Contains(out, "Warning: dropped 6 entries of the resume state") {
 		t.Errorf("exit %d, want the dropped entries reported\n%s", code, out)
 	}
-	if strings.Contains(out, "\x1b") || strings.Contains(out, "evil.other.test") {
+	if strings.Contains(out, "\x1b") || strings.Contains(out, "[2J") || strings.Contains(out, "evil.other.test") {
 		t.Errorf("a dropped entry reached the output:\n%q", out)
 	}
 	if z.asked("victim.other.test", dnsmessage.TypeA) != 0 || z.asked("secret.example.com", dnsmessage.TypeA) != 0 {

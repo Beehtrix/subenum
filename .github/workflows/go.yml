@@ -475,7 +475,10 @@ jobs:
       contents: read
 
     steps:
+    # The job token is not left in .git/config for the build to read (#543).
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -763,7 +766,11 @@ jobs:
       attestations: write
 
     steps:
+    # The job token, which can push the image, is not left in .git/config:
+    # the login step is given it explicitly (#543).
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     # GHCR requires lowercase repository names; the owner is mixed case.
     - name: Compute image name

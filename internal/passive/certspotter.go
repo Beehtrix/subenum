@@ -69,6 +69,15 @@ func (c CertSpotter) Names(ctx context.Context, domain string) ([]string, error)
 	if hc == nil {
 		hc = http.DefaultClient
 	}
+	if c.APIKey != "" {
+		// The key is not sent anywhere a redirect points: Go keeps the
+		// Authorization header on a redirect to the same host or a
+		// subdomain whatever the scheme, plain http included. The 3xx
+		// answer is the lookup's failure instead (#543).
+		keyed := *hc
+		keyed.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		hc = &keyed
+	}
 	timeout := c.Timeout
 	if timeout <= 0 {
 		timeout = 60 * time.Second

@@ -1,0 +1,20 @@
+# What the Dockerfile never copies is kept out of the build context (#543):
+# the repository's history and credentials above all. A path the Dockerfile
+# does COPY (go.mod, go.sum, main.go, internal/, pkg/, data/, examples/,
+# tools/, LICENSE) must not be listed here.
+.git
+.github
+.claude
+.claude-reports
+.cursor
+.devcontainer
+.playwright-mcp
+.vscode
+docs
+_site
+dist
+build
+Formula
+bucket
+*.exe
+subenum

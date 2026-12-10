@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -103,6 +104,39 @@ func TestCertSpotterAPIKey(t *testing.T) {
 	}
 	if fake.auths[0] != "Bearer k_secret123" {
 		t.Errorf("Authorization = %q; want the key as a Bearer token", fake.auths[0])
+	}
+}
+
+// TestCertSpotterKeyDoesNotFollowRedirects covers #543: with a key set, a
+// redirect is the lookup's failure, and the key is not sent to where it
+// points. Without a key a redirect is followed as before.
+func TestCertSpotterKeyDoesNotFollowRedirects(t *testing.T) {
+	target := &certSpotterServer{}
+	dst := httptest.NewServer(target)
+	defer dst.Close()
+	var hops atomic.Int64
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hops.Add(1)
+		http.Redirect(w, r, dst.URL+r.URL.RequestURI(), http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	t.Setenv(CertSpotterKeyEnv, "k_secret123")
+	src, _ := New("certspotter", Options{BaseURLs: map[string]string{"certspotter": redirector.URL}})
+	if _, err := src.Names(context.Background(), "example.com"); err == nil || strings.Contains(err.Error(), "k_secret123") {
+		t.Errorf("err = %v; want the redirect reported as a failure that does not name the key", err)
+	}
+	if hops.Load() == 0 || len(target.auths) != 0 {
+		t.Errorf("%d requests at the redirector, %d followed to its target (Authorization %q); want none followed", hops.Load(), len(target.auths), target.auths)
+	}
+
+	t.Setenv(CertSpotterKeyEnv, "")
+	src, _ = New("certspotter", Options{BaseURLs: map[string]string{"certspotter": redirector.URL}})
+	if _, err := src.Names(context.Background(), "example.com"); err != nil {
+		t.Errorf("without a key the redirect is followed: err = %v", err)
+	}
+	if len(target.auths) == 0 {
+		t.Error("without a key the redirect was not followed")
 	}
 }
 

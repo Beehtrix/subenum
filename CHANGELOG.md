@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `-axfr` and `-nsec-walk` read the NSEC3 parameters of a zone signed with NSEC3 from the DNSSEC probe's answer, and the message that says the zone is not walked reports them: the extra iterations, the salt, and opt-out when set (#477).
+
+### Changed
+- Lab zones: `$DNSSEC nsec3` now answers from a full NSEC3 chain (SHA-1, no extra iterations, no salt) over the zone's names and their ancestors, with the closest encloser proof for a name that does not exist, in place of a single placeholder record (#477).
+
 ## [0.14.0] - 2026-12-09
 
 ### Added

@@ -30,29 +30,71 @@ const (
 	DenialNSEC3 Denial = "nsec3" // hashed NSEC3: not walkable this way
 )
 
+// NSEC3Params are the hashing parameters a zone's NSEC3 records carry
+// (RFC 5155 section 3.1) (#477).
+type NSEC3Params struct {
+	Algorithm  uint8  // 1 is SHA-1, the only one defined
+	OptOut     bool   // the record may span unsigned delegations
+	Iterations uint16 // extra hash iterations; RFC 9276 recommends 0
+	Salt       []byte // RFC 9276 recommends none
+}
+
+// String describes the parameters for a log line.
+func (p NSEC3Params) String() string {
+	s := fmt.Sprintf("%d extra iterations", p.Iterations)
+	if len(p.Salt) == 0 {
+		s += ", no salt"
+	} else {
+		s += fmt.Sprintf(", salt %x", p.Salt)
+	}
+	if p.OptOut {
+		s += ", opt-out"
+	}
+	if p.Algorithm != 1 {
+		s += fmt.Sprintf(", hash algorithm %d", p.Algorithm)
+	}
+	return s
+}
+
+// parseNSEC3Params reads the parameters at the start of an NSEC3 record's
+// data: algorithm, flags, iterations, and the salt after its length.
+func parseNSEC3Params(data []byte) (NSEC3Params, bool) {
+	if len(data) < 5 || len(data) < 5+int(data[4]) {
+		return NSEC3Params{}, false
+	}
+	return NSEC3Params{
+		Algorithm:  data[0],
+		OptOut:     data[1]&1 != 0,
+		Iterations: binary.BigEndian.Uint16(data[2:4]),
+		Salt:       append([]byte(nil), data[5:5+int(data[4])]...),
+	}, true
+}
+
 // ProbeDenial asks server ("ip:port"), which should be authoritative for
 // zone, about a random name that does not exist, with the DNSSEC OK bit
 // set, and reports which denial-of-existence records come back. A zone
 // signed with plain NSEC can be walked to list every name. It sends one
-// query over UDP, and one more over TCP if the answer was truncated.
-func ProbeDenial(ctx context.Context, server, zone string, timeout time.Duration) (Denial, error) {
+// query over UDP, and one more over TCP if the answer was truncated. For an
+// NSEC3 zone it also returns the parameters of the first NSEC3 record, nil
+// when that record is malformed.
+func ProbeDenial(ctx context.Context, server, zone string, timeout time.Duration) (Denial, *NSEC3Params, error) {
 	zone = strings.ToLower(strings.TrimSuffix(zone, "."))
 	name := RandomLabel() + "." + zone + "."
 	id := uint16(rand.UintN(1 << 16)) //nolint:gosec // a DNS message ID, not a secret
 	query, err := denialQuery(id, name)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	resp, err := exchange(ctx, "udp", server, query)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if truncated(resp) {
 		if resp, err = exchange(ctx, "tcp", server, query); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	return readDenial(resp, id)
@@ -121,42 +163,53 @@ func truncated(msg []byte) bool {
 }
 
 // readDenial reports which denial records an answer's authority section
-// carries.
-func readDenial(msg []byte, id uint16) (Denial, error) {
+// carries, and the parameters of its first well-formed NSEC3 record.
+func readDenial(msg []byte, id uint16) (Denial, *NSEC3Params, error) {
 	var p dnsmessage.Parser
 	h, err := p.Start(msg)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if h.ID != id || !h.Response {
-		return "", errors.New("denial probe: unexpected message")
+		return "", nil, errors.New("denial probe: unexpected message")
 	}
 	if h.RCode != dnsmessage.RCodeSuccess && h.RCode != dnsmessage.RCodeNameError {
-		return "", fmt.Errorf("denial probe: %s", h.RCode)
+		return "", nil, fmt.Errorf("denial probe: %s", h.RCode)
 	}
 	if err := p.SkipAllQuestions(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := p.SkipAllAnswers(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	denial := DenialNone
+	var params *NSEC3Params
 	for {
 		rh, err := p.AuthorityHeader()
 		if errors.Is(err, dnsmessage.ErrSectionDone) {
-			return denial, nil
+			return denial, params, nil
 		}
 		if err != nil {
-			return "", err
-		}
-		if err := p.SkipAuthority(); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		switch rh.Type {
 		case typeNSEC:
-			return DenialNSEC, nil
+			return DenialNSEC, nil, nil
 		case typeNSEC3:
 			denial = DenialNSEC3
+			if params == nil {
+				res, err := p.UnknownResource()
+				if err != nil {
+					return "", nil, err
+				}
+				if np, ok := parseNSEC3Params(res.Data); ok {
+					params = &np
+				}
+				continue
+			}
+		}
+		if err := p.SkipAuthority(); err != nil {
+			return "", nil, err
 		}
 	}
 }

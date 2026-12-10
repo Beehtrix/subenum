@@ -13,7 +13,8 @@ import (
 // that owns no record carry the NSEC record covering it, from a chain of the
 // apex, the defined names (not failing ones) and the wildcards in canonical
 // order, the last leading back to the apex. A name that owns records gets
-// none. nsec3 adds an NSEC3 record instead; none, the default, adds nothing.
+// none. nsec3 adds NSEC3 records instead (TestDNSSECNSEC3Chain); none, the
+// default, adds nothing.
 func TestDNSSECDirective(t *testing.T) {
 	const body = "www A 192.0.2.10\nvpn.corp A 192.0.2.30\n*.dev A 192.0.2.99\nslow TIMEOUT\n"
 	ask := func(z *Zone, name string) dnsserver.Reply {
@@ -43,7 +44,7 @@ func TestDNSSECDirective(t *testing.T) {
 		t.Errorf("a TIMEOUT name: %+v", r)
 	}
 
-	if r := ask(mustParse(t, "$DNSSEC nsec3\n"+body), "zzz.lab.example"); r.Denial != "nsec3" || r.NSEC != nil {
+	if r := ask(mustParse(t, "$DNSSEC nsec3\n"+body), "zzz.lab.example"); len(r.NSEC3) == 0 || r.Denial != "" || r.NSEC != nil {
 		t.Errorf("nsec3: %+v", r)
 	}
 	for _, s := range []string{body, "$DNSSEC none\n" + body} {

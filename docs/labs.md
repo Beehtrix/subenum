@@ -260,8 +260,9 @@ the walk goes to the lab server.
    record leads back to the apex. `-stats` counts the names under
    `nsec_names`.
 3. NSEC3 records hold hashes of names, not names, so there is nothing to
-   follow: subenum says it is not walking the zone and why, and the scan is
-   the wordlist's alone.
+   follow: subenum says it is not walking the zone and why, with the zone's
+   NSEC3 parameters (the lab uses no extra iterations and no salt), and the
+   scan is the wordlist's alone.
 
 </details>
 
@@ -424,7 +425,9 @@ transfer, the DNSSEC probe and the walk go to the lab server, whatever
 address the scenario gives its name servers. With `$DNSSEC nsec`, an answer
 for a name the file does not define carries the NSEC record that covers it,
 from a chain of the apex, the defined names (not failing ones) and the
-wildcards. A delegation none of whose name servers has an address in the
+wildcards. With `$DNSSEC nsec3` it carries NSEC3 records instead, from a
+chain of the hashes of the same names and their ancestors (SHA-1, no extra
+iterations, no salt). A delegation none of whose name servers has an address in the
 scenario (such as `sub` above) answers SERVFAIL for itself and every name
 under it, as a resolver that cannot reach them does, and a query that does
 not ask for recursion gets a referral to them, as from the parent zone's

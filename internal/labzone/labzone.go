@@ -38,6 +38,7 @@ package labzone
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"net/netip"
@@ -67,8 +68,9 @@ type Zone struct {
 	Transfer bool
 	// DNSSEC is how answers prove a name does not exist ($DNSSEC, #437):
 	// "nsec" adds the NSEC record that covers the name, so the zone can be
-	// walked; "nsec3" adds an NSEC3 record; "" (none, the default) adds
-	// nothing, as for an unsigned zone.
+	// walked; "nsec3" adds the NSEC3 records that prove the absence by
+	// hashed names (#477); "" (none, the default) adds nothing, as for an
+	// unsigned zone.
 	DNSSEC string
 
 	ptr map[string][]string // reverse name (10.2.0.192.in-addr.arpa) -> hosts as written (#436)
@@ -104,21 +106,87 @@ func canonicalCompare(a, b string) int {
 	return len(la) - len(lb)
 }
 
+// denialChain is what one origin's answers are signed from: its NSEC chain,
+// and the NSEC3 chain of the same names.
+type denialChain struct {
+	origin string
+	names  []string // nsecChain
+	// hashed holds every name that owns an NSEC3 record: names and their
+	// ancestors up to the origin, as an empty non-terminal owns one too
+	// (RFC 5155 section 7.1). hashes are their hashes, sorted.
+	hashed map[string]bool
+	hashes [][20]byte
+}
+
+func (z *Zone) denialChain(origin string) denialChain {
+	c := denialChain{origin: origin, names: z.nsecChain(origin), hashed: map[string]bool{}}
+	for _, name := range c.names {
+		for ; !c.hashed[name]; _, name, _ = strings.Cut(name, ".") {
+			c.hashed[name] = true
+			c.hashes = append(c.hashes, dnsserver.NSEC3Hash(name))
+			if name == origin {
+				break
+			}
+		}
+	}
+	slices.SortFunc(c.hashes, func(a, b [20]byte) int { return bytes.Compare(a[:], b[:]) })
+	return c
+}
+
+// nsec3Record is the chain's record that matches name's hash or, when no
+// name of the zone has that hash, the one that covers it.
+func (c denialChain) nsec3Record(name string) dnsserver.NSEC3 {
+	h := dnsserver.NSEC3Hash(name)
+	i, found := slices.BinarySearchFunc(c.hashes, h, func(a, b [20]byte) int { return bytes.Compare(a[:], b[:]) })
+	if !found {
+		i = (i + len(c.hashes) - 1) % len(c.hashes) // the last hash before h; before the first, the chain's last
+	}
+	return dnsserver.NSEC3{Zone: c.origin, Hash: c.hashes[i], Next: c.hashes[(i+1)%len(c.hashes)]}
+}
+
+// nsec3 is the proof for name, which owns no record: for an ancestor of a
+// deeper name its own record, proving it has no data; otherwise the closest
+// encloser proof (RFC 5155 section 7.2.2): the record matching the nearest
+// ancestor that exists, the one covering the name one label below it, and
+// the one covering (or, for a wildcard's answer, matching) the wildcard
+// there.
+func (c denialChain) nsec3(name string) []dnsserver.NSEC3 {
+	if c.hashed[name] {
+		return []dnsserver.NSEC3{c.nsec3Record(name)}
+	}
+	encloser, below := name, name
+	for !c.hashed[encloser] {
+		below = encloser
+		var ok bool
+		if _, encloser, ok = strings.Cut(encloser, "."); !ok {
+			return nil // not under the origin
+		}
+	}
+	var proof []dnsserver.NSEC3
+	for _, n := range []string{encloser, below, "*." + encloser} {
+		if rec := c.nsec3Record(n); !slices.Contains(proof, rec) {
+			proof = append(proof, rec)
+		}
+	}
+	return proof
+}
+
 // sign adds the proof of absence $DNSSEC asks for to r, the answer to name:
 // for a name that owns no record of its own (one that does not exist, an
 // ancestor of a deeper name, or a name a wildcard answers), the NSEC record
-// of chain that covers it, or an NSEC3 record.
-func (z *Zone) sign(r dnsserver.Reply, name string, chain []string) dnsserver.Reply {
+// of c that covers it, or its NSEC3 records.
+func (z *Zone) sign(r dnsserver.Reply, name string, c denialChain) dnsserver.Reply {
 	if z.DNSSEC == "" || r.Drop || r.RCode != dnsmessage.RCodeSuccess && r.RCode != dnsmessage.RCodeNameError {
 		return r
 	}
+	chain := c.names
 	i, owner := slices.BinarySearchFunc(chain, name, canonicalCompare)
 	if owner {
 		return r
 	}
 	switch z.DNSSEC {
 	case "nsec3":
-		r.Denial = "nsec3"
+		r.NSEC3 = c.nsec3(name)
 	case "nsec":
 		// chain[i-1] is the last name before name; the apex sorts first, so
 		// i is at least 1. The last record leads back to the apex.
@@ -714,10 +782,10 @@ func (z *Zone) Handler(origins []string) dnsserver.Handler {
 	var mu sync.Mutex
 	var window time.Time
 	var inWindow int
-	chains := map[string][]string{}
+	chains := map[string]denialChain{}
 	if z.DNSSEC != "" {
 		for _, o := range origins {
-			chains[o] = z.nsecChain(o)
+			chains[o] = z.denialChain(o)
 		}
 	}
 	return func(q dnsserver.Query) dnsserver.Reply {

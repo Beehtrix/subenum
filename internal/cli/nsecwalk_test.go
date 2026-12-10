@@ -74,6 +74,11 @@ func TestE2ELabNSECWalkNotWalkable(t *testing.T) {
 		if code != exitOK || !strings.Contains(out, "-nsec-walk: not walking lab.example: "+why) || strings.Contains(out, "payroll-archive") {
 			t.Errorf("%s: exit %d\n%s", denial, code, out)
 		}
+		// #477: the lab's NSEC3 chain uses the recommended parameters, and
+		// the message reports them.
+		if denial == "nsec3" && !strings.Contains(out, why+" (NSEC3 parameters: 0 extra iterations, no salt)") {
+			t.Errorf("nsec3: the NSEC3 parameters are not reported\n%s", out)
+		}
 		if tg := axfrSummary(t, stats).Targets[0]; tg.NSECNames != 0 || !strings.HasPrefix(tg.NSECStop, why) || tg.ZoneDenial != denial {
 			t.Errorf("%s: report nsec_names = %d, nsec_stop = %q, zone_denial = %q", denial, tg.NSECNames, tg.NSECStop, tg.ZoneDenial)
 		}

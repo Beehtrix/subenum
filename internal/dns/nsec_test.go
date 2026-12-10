@@ -37,7 +37,7 @@ func TestProbeDenial(t *testing.T) {
 			r.Denial = c.denial
 			return r
 		})
-		got, err := ProbeDenial(context.Background(), srv.Addr, "Example.Test.", 5*time.Second)
+		got, _, err := ProbeDenial(context.Background(), srv.Addr, "Example.Test.", 5*time.Second)
 		if err != nil {
 			t.Fatalf("%q: %v", c.denial, err)
 		}
@@ -67,7 +67,7 @@ func TestProbeDenialRetriesOverTCP(t *testing.T) {
 		r.Truncate = true
 		return r
 	})
-	got, err := ProbeDenial(context.Background(), srv.Addr, "example.test", 5*time.Second)
+	got, _, err := ProbeDenial(context.Background(), srv.Addr, "example.test", 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,11 +81,11 @@ func TestProbeDenialRetriesOverTCP(t *testing.T) {
 
 func TestProbeDenialFailure(t *testing.T) {
 	srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.ServFail })
-	if _, err := ProbeDenial(context.Background(), srv.Addr, "example.test", 5*time.Second); err == nil {
+	if _, _, err := ProbeDenial(context.Background(), srv.Addr, "example.test", 5*time.Second); err == nil {
 		t.Error("SERVFAIL was not an error")
 	}
 	silent := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.Dropped })
-	if _, err := ProbeDenial(context.Background(), silent.Addr, "example.test", 300*time.Millisecond); err == nil {
+	if _, _, err := ProbeDenial(context.Background(), silent.Addr, "example.test", 300*time.Millisecond); err == nil {
 		t.Error("a silent server was not an error")
 	}
 }

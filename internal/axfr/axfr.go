@@ -71,6 +71,9 @@ type Result struct {
 	Denial  dns.Denial // how the zone proves a name does not exist; "" when no server answered the probe (#234)
 	Queries int64      // DNS queries sent: the NS and address lookups, the denial probe, one per transfer and the walk's
 	Err     string     // why no transfer could be attempted, such as a failed NS lookup
+	// NSEC3 are the zone's NSEC3 hashing parameters, when Denial is nsec3
+	// and the probe's answer carried a well-formed record (#477).
+	NSEC3 *dns.NSEC3Params
 
 	// Walked are the names an NSEC walk listed, relative to the target,
 	// sorted; WalkStop says why the walk ended before it listed the whole
@@ -92,19 +95,23 @@ func logf(f func(string, ...any), format string, args ...any) {
 // probeDenial asks one authoritative address how target proves a name does
 // not exist (#234). Plain NSEC means anyone can list the zone by walking it,
 // which is reported like an allowed transfer. A failed probe is "" so the
-// next address is tried.
-func probeDenial(ctx context.Context, o Options, host, addr, target string) dns.Denial {
-	d, err := dns.ProbeDenial(ctx, o.endpoint(addr), target, o.Timeout)
+// next address is tried. For an NSEC3 zone it also returns the hashing
+// parameters, when the answer's record could be read (#477).
+func probeDenial(ctx context.Context, o Options, host, addr, target string) (dns.Denial, *dns.NSEC3Params) {
+	d, params, err := dns.ProbeDenial(ctx, o.endpoint(addr), target, o.Timeout)
 	if err != nil {
 		logf(o.Debug, "-axfr: DNSSEC denial probe to %s (%s): %v", host, addr, err)
-		return ""
+		return "", nil
 	}
-	if d == dns.DenialNSEC {
+	switch {
+	case d == dns.DenialNSEC:
 		logf(o.Info, "Zone walkable: %s signs %s with plain NSEC, so anyone can list every name by walking it. NSEC3 would hide them.", host, target)
-	} else {
+	case params != nil:
+		logf(o.Debug, "-axfr: %s proves absent names with %s (%s); the zone cannot be walked", target, d, params)
+	default:
 		logf(o.Debug, "-axfr: %s proves absent names with %s; the zone cannot be walked", target, d)
 	}
-	return d
+	return d, params
 }
 
 // NameServer is one of a zone's name servers and its addresses.
@@ -196,7 +203,7 @@ func Try(ctx context.Context, target string, o Options) Result {
 				break
 			}
 			res.Queries++
-			res.Denial = probeDenial(ctx, o, a.host, addr, target)
+			res.Denial, res.NSEC3 = probeDenial(ctx, o, a.host, addr, target)
 			probed, probedHost = addr, a.host
 		}
 	}
@@ -266,6 +273,10 @@ func (r *Result) walkReport(o Options, walked bool, w dns.WalkResult, host, targ
 			r.WalkStop = "the zone is not signed with DNSSEC, so it has no NSEC chain"
 		default:
 			r.WalkStop = "no name server answered the DNSSEC probe"
+		}
+		if r.NSEC3 != nil {
+			logf(o.Info, "-nsec-walk: not walking %s: %s (NSEC3 parameters: %s)", target, r.WalkStop, r.NSEC3)
+			return
 		}
 		logf(o.Info, "-nsec-walk: not walking %s: %s", target, r.WalkStop)
 		return

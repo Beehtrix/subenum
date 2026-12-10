@@ -24,6 +24,8 @@ type (
 	Server = dnsserver.Server
 	// NSEC is one NSEC record a Reply can carry.
 	NSEC = dnsserver.NSEC
+	// NSEC3 is one NSEC3 record of a Reply (#477).
+	NSEC3 = dnsserver.NSEC3
 )
 
 // Common replies.

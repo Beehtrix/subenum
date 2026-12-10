@@ -12,9 +12,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha1" //nolint:gosec // NSEC3 defines no other hash
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base32"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -77,6 +79,11 @@ type Reply struct {
 	// answer, or of a positive one (a wildcard's), as a zone signed with
 	// plain NSEC proves which names do not exist (#437).
 	NSEC []NSEC
+
+	// NSEC3 adds these NSEC3 records to the authority section the same
+	// way, as a zone signed with NSEC3 proves absence by hashed names
+	// (#477).
+	NSEC3 []NSEC3
 
 	// Referral answers as a parent zone's server does for a name in a
 	// subzone it delegated (#406): NOERROR, not authoritative, no answer,
@@ -561,13 +568,19 @@ func build(qh dnsmessage.Header, question dnsmessage.Question, q Query, r Reply)
 		if err := addNSEC(&b, r.NSEC); err != nil {
 			return nil, err
 		}
-	} else if len(r.NSEC) > 0 && answered > 0 {
-		// A wildcard answer proves with NSEC that the name itself does not
-		// exist, as a signed zone's server does.
+		if err := addNSEC3(&b, r.NSEC3); err != nil {
+			return nil, err
+		}
+	} else if (len(r.NSEC) > 0 || len(r.NSEC3) > 0) && answered > 0 {
+		// A wildcard answer proves with NSEC or NSEC3 that the name itself
+		// does not exist, as a signed zone's server does.
 		if err := b.StartAuthorities(); err != nil {
 			return nil, err
 		}
 		if err := addNSEC(&b, r.NSEC); err != nil {
+			return nil, err
+		}
+		if err := addNSEC3(&b, r.NSEC3); err != nil {
 			return nil, err
 		}
 	}
@@ -628,6 +641,50 @@ func addNSEC(b *dnsmessage.Builder, records []NSEC) error {
 		// Window 0, 6 bytes: A (1), RRSIG (46) and NSEC (47).
 		data = append(data, 0, 6, 0x40, 0, 0, 0, 0, 0x02|0x01)
 		t := dnsmessage.Type(47)
+		if err := b.UnknownResource(dnsmessage.ResourceHeader{Name: owner, Type: t, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.UnknownResource{Type: t, Data: data}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// NSEC3 is one NSEC3 record (#477) of the zone Zone (lowercase, without the
+// trailing dot): no name of the zone hashes between Hash and Next. The
+// parameters are the ones RFC 9276 recommends, SHA-1 with no extra
+// iterations and no salt; the type bitmap lists A and RRSIG.
+type NSEC3 struct {
+	Zone       string
+	Hash, Next [sha1.Size]byte
+}
+
+// NSEC3Hash is the NSEC3 hash of name (RFC 5155 section 5) with no extra
+// iterations and no salt: the SHA-1 of its lowercase wire format.
+func NSEC3Hash(name string) [sha1.Size]byte {
+	var wire []byte
+	if name = strings.ToLower(strings.TrimSuffix(name, ".")); name != "" {
+		for label := range strings.SplitSeq(name, ".") {
+			wire = append(append(wire, byte(len(label))), label...) //nolint:gosec // a DNS label is at most 63 bytes
+		}
+	}
+	return sha1.Sum(append(wire, 0)) //nolint:gosec // NSEC3 defines no other hash
+}
+
+// nsec3Label is how an NSEC3 owner name spells its hash: base32hex without
+// padding (RFC 5155 section 3).
+var nsec3Label = base32.HexEncoding.WithPadding(base32.NoPadding)
+
+// addNSEC3 adds records to the authority section the caller started.
+func addNSEC3(b *dnsmessage.Builder, records []NSEC3) error {
+	for _, rec := range records {
+		owner, err := dnsmessage.NewName(fqdn(strings.ToLower(nsec3Label.EncodeToString(rec.Hash[:])) + "." + rec.Zone))
+		if err != nil {
+			return err
+		}
+		// SHA-1, no flags, 0 iterations, no salt, then the 20-byte next hash.
+		data := append([]byte{1, 0, 0, 0, 0, sha1.Size}, rec.Next[:]...)
+		// Window 0, 6 bytes: A (1) and RRSIG (46).
+		data = append(data, 0, 6, 0x40, 0, 0, 0, 0, 0x02)
+		t := dnsmessage.Type(50)
 		if err := b.UnknownResource(dnsmessage.ResourceHeader{Name: owner, Type: t, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.UnknownResource{Type: t, Data: data}); err != nil {
 			return err
 		}

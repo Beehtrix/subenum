@@ -209,7 +209,7 @@ func TestReadDenial(t *testing.T) {
 		{"SERVFAIL", msgWith(t, dnsmessage.Header{ID: id, Response: true, RCode: dnsmessage.RCodeServerFailure}, nil), "", "ServerFailure"},
 		{"garbage", []byte{0, 7, 0x80, 0, 0, 1}, "", ""},
 	} {
-		got, err := readDenial(tc.msg, id)
+		got, _, err := readDenial(tc.msg, id)
 		switch {
 		case tc.err == "" && tc.want != "" && (err != nil || got != tc.want):
 			t.Errorf("%s: %q, %v; want %q", tc.name, got, err, tc.want)
@@ -244,7 +244,7 @@ func FuzzReadTransferMessage(f *testing.F) {
 func FuzzReadDenial(f *testing.F) {
 	f.Add(msgWith(f, dnsmessage.Header{ID: 1, Response: true, RCode: dnsmessage.RCodeNameError}, nil, typeNSEC))
 	f.Add([]byte{0, 1, 0x80})
-	f.Fuzz(func(_ *testing.T, msg []byte) { _, _ = readDenial(msg, 1) })
+	f.Fuzz(func(_ *testing.T, msg []byte) { _, _, _ = readDenial(msg, 1) })
 }
 
 // TestReadTransferMessageKeepsOnlyHostNames: owners that are not host

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"unicode/utf8"
 )
 
 // File is an -o results file that is replaced atomically. Output goes to a
@@ -63,7 +64,7 @@ func createFile(path string, follow bool) (*File, error) {
 		}
 		keep = fi.Mode().Perm()
 	}
-	f, err := createTemp(filepath.Dir(path), "."+filepath.Base(path)+".")
+	f, err := createTemp(filepath.Dir(path), "."+tempBase(filepath.Base(path))+".")
 	if err != nil {
 		return nil, err
 	}
@@ -117,6 +118,25 @@ func writeFile(path string, data []byte, follow bool) error {
 		werr = cerr
 	}
 	return werr
+}
+
+// maxTempBase is how much of the target's name its temporary file's name
+// carries: with the dots, the random part and ".tmp" it stays under the 255
+// bytes most file systems allow, however long the target's own name is.
+const maxTempBase = 200
+
+// tempBase is base cut to maxTempBase bytes at a rune boundary. The random
+// part of the temporary name keeps it unique, so a target whose name is
+// near the file system's limit can still be written (#540).
+func tempBase(base string) string {
+	if len(base) <= maxTempBase {
+		return base
+	}
+	cut := maxTempBase
+	for cut > 0 && !utf8.RuneStart(base[cut]) {
+		cut--
+	}
+	return base[:cut]
 }
 
 // createTemp is os.CreateTemp with mode 0666, so the umask applies the way

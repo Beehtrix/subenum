@@ -32,6 +32,11 @@ func TestNumbered(t *testing.T) {
 		"api":    {"api1", "api2", "api3"},
 		"api0":   {"api1", "api2"},
 		"web-09": {"web-08", "web-10", "web-11"},
+		// #540: the largest numbers have no successor that fits; no wrapped
+		// "web-9223372036854775808" is proposed.
+		"web9223372036854775807": {"web9223372036854775806"},
+		"web9223372036854775806": {"web9223372036854775805"},
+		"web9223372036854775805": {"web9223372036854775804", "web9223372036854775806", "web9223372036854775807"},
 	} {
 		if got := numbered(in); !slices.Equal(got, want) {
 			t.Errorf("numbered(%q) = %v, want %v", in, got, want)

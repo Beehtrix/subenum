@@ -4,6 +4,7 @@
 package permute
 
 import (
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -126,6 +127,11 @@ func numbered(label string) []string {
 	var out []string
 	if n > 0 {
 		out = append(out, pad(n-1))
+	}
+	// The largest numbers have no successor an int holds: n+1 would wrap
+	// to a negative number and a junk candidate (#540).
+	if n > math.MaxInt-2 {
+		return out
 	}
 	return append(out, pad(n+1), pad(n+2))
 }

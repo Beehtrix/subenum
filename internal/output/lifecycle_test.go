@@ -133,6 +133,33 @@ func TestFileKeepsOutputWhenRenameFails(t *testing.T) {
 	}
 }
 
+// TestCreateFileLongName covers #540: a target whose name is near the file
+// system's 255-byte limit can be written, since its temporary file's name
+// carries only part of it. The name ends in a multi-byte character that the
+// cut must not split.
+func TestCreateFileLongName(t *testing.T) {
+	dir := t.TempDir()
+	name := strings.Repeat("a", 199) + strings.Repeat("é", 20) + ".txt" // 243 bytes
+	if got := tempBase(name); len(got) != 199 {
+		t.Fatalf("tempBase kept %d bytes, want the 199 before the character the cut falls in", len(got))
+	}
+	path := filepath.Join(dir, name)
+	f, err := CreateFile(path)
+	if err != nil {
+		t.Fatalf("CreateFile: %v", err)
+	}
+	if _, err := f.WriteString("www.example.com\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(true); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "www.example.com\n" {
+		t.Errorf("the file holds %q (err %v)", got, err)
+	}
+	noTempFiles(t, dir)
+}
+
 // TestWriteFile covers the helper the side files share (#331): it replaces
 // an existing file without leaving a temporary file, and fails cleanly when
 // the file cannot be created.

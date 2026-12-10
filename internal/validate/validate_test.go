@@ -151,13 +151,15 @@ func TestNormalizeDomain(t *testing.T) {
 
 // TestDNSServerTransports covers #86: DoT and DoH servers are accepted.
 func TestDNSServerTransports(t *testing.T) {
-	for _, ok := range []string{"tls://1.1.1.1", "tls://1.1.1.1:853", "tls://dns.google", "https://cloudflare-dns.com/dns-query", "https://1.1.1.1/dns-query",
+	for _, ok := range []string{"tls://1.1.1.1", "tls://1.1.1.1:853", "tls://dns.google", "https://cloudflare-dns.com/dns-query", "https://1.1.1.1/dns-query", "https://dns.example:8443/dns-query",
 		"tls://[::1]", "tls://[2606:4700::1111]", "tls://[::1]:853", "tls://::1"} {
 		if err := DNSServer(ok); err != nil {
 			t.Errorf("DNSServer(%q) = %v, want nil", ok, err)
 		}
 	}
-	for _, bad := range []string{"tls://", "tls://1.1.1.1:99999", "https://", "quic://1.1.1.1", "tls://bad host"} {
+	// #540: an https:// resolver with a port and no host, or a bad port.
+	for _, bad := range []string{"tls://", "tls://1.1.1.1:99999", "https://", "quic://1.1.1.1", "tls://bad host",
+		"https://:443/dns-query", "https://dns.example:99999/dns-query", "https://dns.example:0/dns-query"} {
 		if err := DNSServer(bad); err == nil {
 			t.Errorf("DNSServer(%q) accepted", bad)
 		}

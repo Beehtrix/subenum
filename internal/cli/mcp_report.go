@@ -75,6 +75,9 @@ type mcpNSECWalk struct {
 type mcpPTR struct {
 	Addresses  int64 `json:"addresses"`
 	Candidates int64 `json:"candidates"`
+	// Failed counts the addresses whose lookup ended in a timeout, a
+	// refusal or a server failure, so their names are unknown (#504).
+	Failed int64 `json:"failed,omitempty"`
 }
 
 // mcpPermutation is the permutation pass a call's permute ran after the
@@ -165,7 +168,7 @@ func runMCPScan(ctx context.Context, cfg subenum.Config, offset int) *mcpReport 
 	report.Excluded, report.Retried, report.Recovered, report.Backoffs = stats.Excluded, stats.Retried, stats.Recovered, stats.RateBackoffs
 	report.Wildcard = stats.Wildcard
 	if cfg.PTR {
-		report.PTR = &mcpPTR{Addresses: stats.PTRAddresses, Candidates: stats.PTRCandidates}
+		report.PTR = &mcpPTR{Addresses: stats.PTRAddresses, Candidates: stats.PTRCandidates, Failed: stats.PTRFailed}
 	}
 	report.Verdict, report.Reason = mcpVerdict(stats, report.Error, ctx.Err() != nil)
 	if report.NextOffset = nextOffset(cfg, stats, offset); report.NextOffset > 0 {

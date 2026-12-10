@@ -269,6 +269,72 @@ func TestE2EPTRMaxQueriesCapsAddresses(t *testing.T) {
 	}
 }
 
+// TestE2EPTRFailedLookups covers #504: a reverse lookup the resolver
+// refuses is tried again up to -attempts times; one that still fails is
+// counted and named, and lowers the verdict, instead of reading as an
+// address with no PTR record.
+func TestE2EPTRFailedLookups(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	ptrs := map[string]int{}
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch q.Name {
+		case "example.com":
+			return dnstest.Reply{}
+		case "www.example.com":
+			return dnstest.Reply{A: []string{"192.0.2.10"}}
+		case "api.example.com":
+			return dnstest.Reply{A: []string{"192.0.2.11"}}
+		case "host-9.example.com":
+			return dnstest.Reply{A: []string{"192.0.2.11"}}
+		case "10.2.0.192.in-addr.arpa", "11.2.0.192.in-addr.arpa":
+			mu.Lock()
+			ptrs[q.Name]++
+			n := ptrs[q.Name]
+			mu.Unlock()
+			// The first address is refused every time, the second once.
+			if q.Name == "11.2.0.192.in-addr.arpa" && n > 1 {
+				return dnstest.Reply{PTR: []string{"host-9.example.com"}}
+			}
+			return dnstest.Reply{RCode: dnsmessage.RCodeRefused}
+		}
+		return dnstest.NXDomain
+	})
+	stats := filepath.Join(t.TempDir(), "run.json")
+	var stdout, stderr lockedBuffer
+	code := runWith(runArgs{
+		args: []string{"-dns-server", srv.Addr, "-type", "A", "-progress=false", "-format", "jsonl", "-timeout", "5000", "-attempts", "3",
+			"-w", writeFile(t, "wl.txt", "www\napi\n"), "-stats", stats, "-ptr", "example.com"},
+		stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr,
+	})
+	if code != exitOK {
+		t.Fatalf("exit %d\n%s", code, stderr.String())
+	}
+	if r, ok := seenResults(t, stdout.String())["host-9.example.com"]; !ok || !slices.Equal(r.Sources, []string{"ptr"}) {
+		t.Errorf("host-9, behind a lookup that was refused once, was not found: %s", stdout.String())
+	}
+	mu.Lock()
+	if ptrs["10.2.0.192.in-addr.arpa"] != 3 || ptrs["11.2.0.192.in-addr.arpa"] != 2 {
+		t.Errorf("PTR queries %v, want 3 for the address refused every time and 2 for the other", ptrs)
+	}
+	mu.Unlock()
+	if want := "1 of 2 reverse lookups failed"; !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr lacks %q:\n%s", want, stderr.String())
+	}
+	var s output.Summary
+	b, err := os.ReadFile(stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	ts := s.Targets[0]
+	if ts.PTRFailed != 1 || ts.Verdict != "degraded" || !strings.Contains(ts.Reason, "PTR pass: 1 of 2 reverse lookups failed") {
+		t.Errorf("-stats: ptr_failed %d, verdict %s (%s); want 1 and degraded by the PTR pass", ts.PTRFailed, ts.Verdict, ts.Reason)
+	}
+}
+
 // TestE2EPTRThroughPool covers #466: with -r, the PTR queries go to the pool
 // members, and one that answers NXDOMAIN for every PTR record is a normal
 // answer, not a failure: the pass completes.

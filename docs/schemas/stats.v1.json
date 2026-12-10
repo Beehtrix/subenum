@@ -74,6 +74,7 @@
         "parent_queries": { "type": "integer", "minimum": 0, "description": "-type NS: queries those checks sent, the name server lookups included; queries_sent includes them. Absent when 0." },
         "records_found": { "type": "integer", "minimum": 0, "description": "-follow-records: results that a found name's CNAME, MX or NS record pointed at. Absent when 0." },
         "ptr_addresses": { "type": "integer", "minimum": 0, "description": "-ptr: public addresses whose PTR records were looked up. Absent when 0." },
+        "ptr_failed": { "type": "integer", "minimum": 0, "description": "-ptr: addresses whose reverse lookup ended, after -attempts tries, in a timeout, a refusal or a server failure, so their names are unknown. Absent when 0." },
         "ptr_queries": { "type": "integer", "minimum": 0, "description": "-ptr: PTR queries sent; queries_sent includes them. Absent when 0." },
         "ptr_names": { "type": "integer", "minimum": 0, "description": "-ptr: names under the target the PTR answers gave that were tested. Absent when 0." },
         "ptr_processed": { "type": "integer", "minimum": 0, "description": "-ptr: lookups the scan of the PTR names did; -diff subtracts them from the -max-queries budget. Absent when 0." },

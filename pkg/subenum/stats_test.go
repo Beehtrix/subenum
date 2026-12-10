@@ -19,7 +19,7 @@ var engineOnlyStats = map[string]bool{
 
 // libraryOnlyStats are Stats fields no scan.Stats field maps to: run sets
 // them from the PTR pass (#476).
-var libraryOnlyStats = map[string]bool{"PTRAddresses": true, "PTRCandidates": true}
+var libraryOnlyStats = map[string]bool{"PTRAddresses": true, "PTRCandidates": true, "PTRFailed": true}
 
 // bump changes v away from its current value, whatever its kind.
 func bump(t *testing.T, v reflect.Value) {
@@ -91,6 +91,9 @@ func TestStatsVerdict(t *testing.T) {
 		{Stats{NXDomain: 8, Skipped: 2, Expired: true}, false, VerdictDegraded, "MaxDuration"},
 		{Stats{NXDomain: 1, Timeout: 9}, false, VerdictUnreliable, ""},
 		{Stats{NXDomain: 5}, true, VerdictDegraded, ""},
+		// #504: reverse lookups that failed leave the PTR pass incomplete.
+		{Stats{NXDomain: 10, Found: 2, PTRAddresses: 2, PTRFailed: 1}, false, VerdictDegraded, "PTR pass: 1 of 2 reverse lookups failed"},
+		{Stats{NXDomain: 10, Found: 2, PTRAddresses: 500, PTRFailed: 1}, false, VerdictComplete, ""},
 	} {
 		v, reason := tc.s.Verdict(tc.interrupted)
 		if v != tc.want || !strings.Contains(reason, tc.reason) || strings.Contains(reason, "{") {

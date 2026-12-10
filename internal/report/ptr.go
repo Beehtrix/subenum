@@ -2,6 +2,7 @@ package report
 
 import (
 	"github.com/TMHSDigital/subenum/internal/output"
+	"github.com/TMHSDigital/subenum/internal/ptrpass"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
 
@@ -15,6 +16,7 @@ type PTRPass struct {
 	Queries    int64 // PTR queries sent, retries included
 	Candidates int   // names the answers gave that were to be tested
 	Expired    bool  // the time budget ran out before every address was looked up
+	Failed     int   // addresses whose lookup failed: a timeout, a refusal or a server failure (#504)
 	// Final is the last event of the scan of the candidates when it ran and
 	// reported its counts; nil when there were none or it did not get
 	// through them.
@@ -27,7 +29,8 @@ type PTRPass struct {
 // PTR adds a target's -ptr pass to t, the same way for the command line and
 // the TUI (#476): its counts and queries, and its verdict when that is worse
 // than the target's. A pass with names to test that never reported its
-// counts, or one that ran out of its time budget, makes the target at least
+// counts, one that ran out of its time budget, or one whose reverse lookups
+// failed for 1% of the addresses or more (#504), makes the target at least
 // degraded. interrupted is whether the run was interrupted; name renders
 // the settings a reason names.
 func PTR(t *output.TargetSummary, p PTRPass, interrupted bool, name func(scan.Setting) string) {
@@ -51,6 +54,10 @@ func PTR(t *output.TargetSummary, p PTRPass, interrupted bool, name func(scan.Se
 			failure = "it did not run to completion"
 		}
 		t.Verdict, t.Reason = scan.VerdictDegraded, PTRReason+failure
+	}
+	t.PTRFailed = p.Failed
+	if ptrpass.Degraded(int64(p.Failed), int64(p.Addresses)) && scan.VerdictRank(t.Verdict) < scan.VerdictRank(scan.VerdictDegraded) {
+		t.Verdict, t.Reason = scan.VerdictDegraded, PTRReason+ptrpass.FailedNote(int64(p.Failed), int64(p.Addresses))
 	}
 	if p.Expired && scan.VerdictRank(t.Verdict) < scan.VerdictRank(scan.VerdictDegraded) {
 		t.Verdict, t.Reason = scan.VerdictDegraded, PTRReason+scan.Render("{max_duration} ran out before every address was looked up", name)

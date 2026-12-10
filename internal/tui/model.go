@@ -705,6 +705,7 @@ func (m *Model) startPTR() tea.Cmd {
 			Deadline:    deadline,
 			Exclude:     vals.Exclude,
 			Pool:        pool,
+			Attempts:    vals.Attempts,
 		})
 		msg.candidates = ptrpass.Candidates(vals.Domain, msg.lookups.Names, entries, extra, found, vals.Exclude)
 		return msg
@@ -735,7 +736,10 @@ func (m Model) beginPTR(msg ptrReadyMsg) (tea.Model, tea.Cmd) {
 		return end()
 	}
 	lk := msg.lookups
-	sv.ptrp = &ptrPass{addresses: lk.Asked, queries: lk.Queries, candidates: len(msg.candidates), expired: lk.Expired}
+	sv.ptrp = &ptrPass{addresses: lk.Asked, queries: lk.Queries, candidates: len(msg.candidates), expired: lk.Expired, failed: lk.Failed}
+	if lk.Failed > 0 {
+		note("%s", ptrpass.FailedNote(int64(lk.Failed), int64(lk.Asked)))
+	}
 	if lk.Excluded > 0 {
 		note("skipped %d addresses whose reverse names %s rules out", lk.Excluded, settingLabel(scan.SettingExclude))
 	}

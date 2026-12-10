@@ -58,6 +58,7 @@ const (
 // command line (#436, #476).
 type ptrPass struct {
 	addresses  int        // addresses looked up
+	failed     int        // of those, the ones whose lookup failed (#504)
 	queries    int64      // PTR queries sent, retries included
 	candidates int        // names the answers gave that were to be tested
 	expired    bool       // Max Duration ran out before every address was looked up
@@ -71,7 +72,7 @@ func (p *ptrPass) summarize(t *output.TargetSummary, interrupted bool, errText s
 	if p == nil {
 		return
 	}
-	pass := report.PTRPass{Addresses: p.addresses, Queries: p.queries, Candidates: p.candidates, Expired: p.expired, Failure: errText}
+	pass := report.PTRPass{Addresses: p.addresses, Queries: p.queries, Candidates: p.candidates, Expired: p.expired, Failed: p.failed, Failure: errText}
 	if p.done {
 		pass.Final = &p.final
 	}

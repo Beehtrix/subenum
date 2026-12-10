@@ -16,6 +16,7 @@ import (
 // addresses found, and the scan of the names under the target they gave.
 type ptrResult struct {
 	addresses  int   // addresses looked up
+	failed     int   // of those, the ones whose lookup failed (#504)
 	queries    int64 // PTR queries sent, retries included
 	candidates int   // names the answers gave that were tested
 	expired    bool  // -max-duration ran out before every address was looked up
@@ -58,6 +59,7 @@ func lookupPTRs(ctx context.Context, s *session, addrs []string) ptrpass.Lookups
 		Deadline:    s.in.deadline,
 		Exclude:     s.in.excludes,
 		Pool:        s.in.pool,
+		Attempts:    s.in.maxAttempts,
 	})
 }
 
@@ -94,7 +96,10 @@ func runPTRPass(ctx context.Context, s *session, target string, spent int64, ent
 		return res
 	}
 	lk := lookupPTRs(ctx, s, addrs)
-	res.addresses, res.queries, res.expired = lk.Asked, lk.Queries, lk.Expired
+	res.addresses, res.queries, res.expired, res.failed = lk.Asked, lk.Queries, lk.Expired, lk.Failed
+	if lk.Failed > 0 {
+		out.Info("Warning: PTR pass for %s: %s", target, ptrpass.FailedNote(int64(lk.Failed), int64(lk.Asked)))
+	}
 	if lk.Excluded > 0 {
 		out.Info("PTR pass for %s: skipped %d addresses whose reverse names -exclude rules out", target, lk.Excluded)
 	}

@@ -7,6 +7,7 @@ package ptrpass
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -65,6 +66,9 @@ type Options struct {
 	Deadline    time.Time     // no lookup starts after it; zero for none
 	Exclude     []string      // reverse names in scope of these are not asked
 	Pool        *dns.Pool     // the scan's resolver pool, or nil
+	// Attempts is how many times an address is asked when its lookup ends
+	// in a timeout, a refusal or a server failure (#504); below 1 is once.
+	Attempts int
 }
 
 // Lookups is what Lookup got: every name the answers gave, and how the
@@ -76,12 +80,33 @@ type Lookups struct {
 	Excluded int      // addresses whose reverse name Exclude rules out
 	Capped   int      // addresses left out by MaxQueries
 	Expired  bool     // Deadline passed first
+	// Failed counts the addresses whose lookup ended, after every attempt,
+	// in a timeout, a refusal or a server failure: whether they have PTR
+	// records is unknown (#504). An address with no PTR record is not one.
+	Failed int
+}
+
+// degradedFailPercent is the share of failed reverse lookups from which a
+// pass is degraded, the line a scan's own failed lookups have.
+const degradedFailPercent = 1
+
+// Degraded reports whether failed of asked reverse lookups failing leaves
+// the pass's names incomplete enough to lower a run's verdict (#504).
+func Degraded(failed, asked int64) bool {
+	return failed > 0 && failed*100 >= asked*degradedFailPercent
+}
+
+// FailedNote says how many reverse lookups failed, for a notice and a
+// verdict reason.
+func FailedNote(failed, asked int64) string {
+	return fmt.Sprintf("%d of %d reverse lookups failed (timeout, refusal or server failure), so the names of those addresses are unknown", failed, asked)
 }
 
 // Lookup asks for the PTR records of addrs: up to Concurrency at a time,
 // paced by Rate (and the pool's per-resolver rate), at most MaxQueries
 // addresses, none past Deadline, and none whose reverse name Exclude rules
-// out.
+// out. A lookup that fails is tried up to Attempts times and then counted in
+// Failed; only an answer, with or without names, settles an address.
 func Lookup(ctx context.Context, addrs []string, o Options) Lookups {
 	var res Lookups
 	excluded := scan.Excluder(o.Exclude)
@@ -106,6 +131,7 @@ func Lookup(ctx context.Context, addrs []string, o Options) Lookups {
 		mu      sync.Mutex
 		names   = map[string]bool{}
 		asked   atomic.Int64
+		failed  atomic.Int64
 		expired atomic.Bool
 		wg      sync.WaitGroup
 	)
@@ -121,11 +147,9 @@ func Lookup(ctx context.Context, addrs []string, o Options) Lookups {
 					continue
 				}
 				asked.Add(1)
-				var got []string
-				if o.Pool != nil {
-					got, _ = o.Pool.LookupPTR(ctx, l, a)
-				} else {
-					got, _ = l.LookupPTR(ctx, a)
+				got, ok := lookupOne(ctx, l, o, a)
+				if !ok {
+					failed.Add(1)
 				}
 				mu.Lock()
 				for _, n := range got {
@@ -145,7 +169,33 @@ func Lookup(ctx context.Context, addrs []string, o Options) Lookups {
 	}
 	slices.Sort(res.Names)
 	res.Asked, res.Queries, res.Expired = int(asked.Load()), sent.Load(), expired.Load()
+	res.Failed = int(failed.Load())
 	return res
+}
+
+// lookupOne asks for addr's PTR records, again while the lookup fails and
+// attempts and the time budget are left. ok is false when the last attempt
+// still failed: a timeout, a refusal or a server failure, not an answer that
+// the address has no PTR record, and not a lookup the run's end cut short.
+func lookupOne(ctx context.Context, l dns.Lookup, o Options, addr string) (names []string, ok bool) {
+	for attempt := 1; ; attempt++ {
+		var err error
+		if o.Pool != nil {
+			names, err = o.Pool.LookupPTR(ctx, l, addr)
+		} else {
+			names, err = l.LookupPTR(ctx, addr)
+		}
+		switch dns.Classify(err) {
+		case dns.OutcomeFound, dns.OutcomeNXDomain, dns.OutcomeCanceled:
+			return names, true
+		}
+		if ctx.Err() != nil {
+			return nil, true
+		}
+		if attempt >= o.Attempts || !o.Deadline.IsZero() && !time.Now().Before(o.Deadline) {
+			return nil, false
+		}
+	}
 }
 
 // Candidates returns the names under target, relative to it, that are in

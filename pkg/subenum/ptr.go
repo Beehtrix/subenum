@@ -21,6 +21,7 @@ type foundLog struct {
 type ptrCounts struct {
 	addresses  int64
 	candidates int64
+	failed     int64 // addresses whose lookup failed (#504)
 }
 
 // ptrPass is Config.PTR's pass, with the command line's code (#436, #476):
@@ -50,11 +51,15 @@ func ptrPass(ctx context.Context, out chan<- Event, opts scan.Options, main scan
 		Deadline:    opts.Deadline,
 		Exclude:     opts.Exclude,
 		Pool:        opts.Pool,
+		Attempts:    opts.Attempts,
 	})
-	counts.addresses = int64(lk.Asked)
+	counts.addresses, counts.failed = int64(lk.Asked), int64(lk.Failed)
 	main.Stats.QueriesSent += lk.Queries
 	if lk.Capped > 0 {
 		notice("PTR pass: MaxQueries of %d left %d addresses unasked", opts.MaxQueries, lk.Capped)
+	}
+	if lk.Failed > 0 {
+		notice("PTR pass: %s", ptrpass.FailedNote(int64(lk.Failed), int64(lk.Asked)))
 	}
 	if lk.Expired {
 		notice("PTR pass: MaxDuration ran out after %d of %d addresses", lk.Asked, len(addrs))

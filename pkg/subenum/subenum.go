@@ -30,6 +30,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/libhook"
 	"github.com/TMHSDigital/subenum/internal/permute"
+	"github.com/TMHSDigital/subenum/internal/ptrpass"
 	"github.com/TMHSDigital/subenum/internal/scan"
 	"github.com/TMHSDigital/subenum/internal/validate"
 	"github.com/TMHSDigital/subenum/internal/wordlist"
@@ -317,9 +318,13 @@ type Stats struct {
 	// PTRAddresses counts the addresses Config.PTR looked up, and
 	// PTRCandidates the names their PTR records gave that were then tested
 	// (the outcome counters above include them). QueriesSent includes the
-	// PTR queries.
+	// PTR queries. PTRFailed counts the addresses whose PTR lookup ended,
+	// after Attempts tries, in a timeout, a refusal or a server failure:
+	// the names they would have given are unknown, and from 1% of the
+	// addresses Verdict is at least degraded.
 	PTRAddresses  int64
 	PTRCandidates int64
+	PTRFailed     int64
 
 	PoolHits    int64 // names a ResolverPool member reported
 	Confirmed   int64 // of those, the ones Resolver confirmed
@@ -612,7 +617,7 @@ func run(ctx context.Context, cfg Config, tweak func(*scan.Options)) (<-chan Eve
 			var pass ptrCounts
 			done, pass = ptrPass(ctx, out, internal, done, found)
 			last = translate(done)
-			last.Stats.PTRAddresses, last.Stats.PTRCandidates = pass.addresses, pass.candidates
+			last.Stats.PTRAddresses, last.Stats.PTRCandidates, last.Stats.PTRFailed = pass.addresses, pass.candidates, pass.failed
 		}
 		forward(ctx, out, last)
 	}()
@@ -970,6 +975,9 @@ const (
 // reason names Config fields, such as MaxQueries.
 func (s Stats) Verdict(interrupted bool) (verdict, reason string) {
 	v, r := engineStats(s).Verdict(interrupted)
+	if ptrpass.Degraded(s.PTRFailed, s.PTRAddresses) && scan.VerdictRank(v) < scan.VerdictRank(scan.VerdictDegraded) {
+		return scan.VerdictDegraded, "PTR pass: " + ptrpass.FailedNote(s.PTRFailed, s.PTRAddresses)
+	}
 	return v, scan.Render(r, scan.FieldName)
 }
 

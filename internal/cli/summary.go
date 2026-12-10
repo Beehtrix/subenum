@@ -57,7 +57,7 @@ func targetSummary(domain string, status report.Status, res targetResult) output
 // ptrSummary adds a target's -ptr pass to t with the code the TUI shares
 // (report.PTR, #476).
 func ptrSummary(t *output.TargetSummary, p *ptrResult, interrupted bool) {
-	pass := report.PTRPass{Addresses: p.addresses, Queries: p.queries, Candidates: p.candidates, Expired: p.expired, Failure: p.pass.err}
+	pass := report.PTRPass{Addresses: p.addresses, Queries: p.queries, Candidates: p.candidates, Expired: p.expired, Failed: p.failed, Failure: p.pass.err}
 	if p.pass.done {
 		pass.Final = &p.pass.final
 	}

@@ -121,8 +121,11 @@ type TargetSummary struct {
 	// the PTR queries that took (queries_sent includes them and the scan of
 	// the names), PTRNames the names under the target the answers gave that
 	// were tested, PTRProcessed the lookups the scan of them did, and PTRFound
-	// the ones that resolved (#436).
+	// the ones that resolved (#436). PTRFailed counts the addresses whose
+	// reverse lookup ended in a timeout, a refusal or a server failure, so
+	// their names are unknown (#504).
 	PTRAddresses int   `json:"ptr_addresses,omitempty"`
+	PTRFailed    int   `json:"ptr_failed,omitempty"`
 	PTRQueries   int64 `json:"ptr_queries,omitempty"`
 	PTRNames     int   `json:"ptr_names,omitempty"`
 	PTRProcessed int64 `json:"ptr_processed,omitempty"`

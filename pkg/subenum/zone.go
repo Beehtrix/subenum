@@ -35,6 +35,12 @@ type ZoneOptions struct {
 	// MaxQueries caps the NSEC walk's queries. Zero means the built-in cap
 	// of 10,000.
 	MaxQueries int
+
+	// Attempts is how many times a step of the NSEC walk is sent when the
+	// network fails (a timeout, a refused connection), as the CLI's
+	// -attempts is for its walk. Each try is paced by Rate and counts
+	// toward MaxQueries. Zero means once.
+	Attempts int
 }
 
 // ZoneInfo is what ProbeZone learned about a domain's zone.
@@ -92,6 +98,9 @@ func probeZone(ctx context.Context, domain string, opts ZoneOptions, skip func(s
 	if opts.Rate < 0 || opts.MaxQueries < 0 {
 		return ZoneInfo{}, fmt.Errorf("subenum: Rate and MaxQueries must not be negative, got %d and %d", opts.Rate, opts.MaxQueries)
 	}
+	if opts.Attempts < 0 {
+		return ZoneInfo{}, fmt.Errorf("subenum: Attempts must not be negative, got %d", opts.Attempts)
+	}
 	resolver := orDefaultString(opts.Resolver, DefaultResolver)
 	if normalized, err := validate.NormalizeDNSServer(resolver); err == nil {
 		resolver = normalized
@@ -104,7 +113,7 @@ func probeZone(ctx context.Context, domain string, opts ZoneOptions, skip func(s
 		timeout = DefaultTimeout
 	}
 	ask := axfr.Ask{Transfer: !noTransfer, Walk: opts.WalkNSEC, Resolver: resolver, Port: zonePort, Timeout: timeout,
-		MaxQueries: opts.MaxQueries, Rate: opts.Rate, Skip: skip}
+		MaxQueries: opts.MaxQueries, Rate: opts.Rate, Attempts: opts.Attempts, Skip: skip}
 	r := axfr.Try(ctx, domain, ask.Options())
 	info := ZoneInfo{Names: r.Names, TransferAllowed: r.Allowed, Denial: string(r.Denial), Walked: r.Walked, WalkStop: r.WalkStop}
 	if err := ctx.Err(); err != nil {

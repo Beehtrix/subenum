@@ -1,6 +1,8 @@
 package subenum
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -99,5 +101,56 @@ func TestStatsVerdict(t *testing.T) {
 		if v != tc.want || !strings.Contains(reason, tc.reason) || strings.Contains(reason, "{") {
 			t.Errorf("%+v (interrupted %v): %s (%s), want %s naming %q", tc.s, tc.interrupted, v, reason, tc.want, tc.reason)
 		}
+	}
+}
+
+// TestScanSourcesAreTheCallersOwn covers #541: a result's Sources is the
+// caller's to edit. It used to be a slice shared by every result with the
+// same sources, so an edit showed in later results and later scans.
+func TestScanSourcesAreTheCallersOwn(t *testing.T) {
+	cfg := Config{Domain: "example.com", Words: []string{"www", "api", "mail"}, Simulate: true, Seed: 1, HitRate: 100}
+	first, _, err := Scan(context.Background(), cfg)
+	if err != nil || len(first) != 3 {
+		t.Fatalf("first scan: %d results, err %v", len(first), err)
+	}
+	first[0].Sources[0] = "edited"
+	if first[1].Sources[0] != "wordlist" {
+		t.Errorf("editing one result's Sources changed another's: %v", first[1].Sources)
+	}
+	second, _, err := Scan(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range second {
+		if len(r.Sources) != 1 || r.Sources[0] != "wordlist" {
+			t.Errorf("%s in a later scan has Sources %v, want [wordlist]", r.Name, r.Sources)
+		}
+	}
+}
+
+// TestScanErrorOnlyWhenCutShort covers #541: when the context has ended by
+// the time Scan returns, its error is reported only if the scan may have
+// left candidates untested, not for a scan that had finished.
+func TestScanErrorOnlyWhenCutShort(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		done Event
+		ptr  bool
+		want bool
+	}{
+		{"finished", Event{Kind: KindDone, Processed: 10, Total: 10}, false, false},
+		{"names left", Event{Kind: KindDone, Processed: 7, Total: 10}, false, true},
+		{"stopped in its checks", Event{Kind: KindDone, Stopped: true}, false, true},
+		{"finished, with a PTR pass that may not have", Event{Kind: KindDone, Processed: 10, Total: 10}, true, true},
+	} {
+		if got := CutShort(tc.done, tc.ptr); got != tc.want {
+			t.Errorf("%s: cut short %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// A context already cancelled still gives its error.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := Scan(ctx, Config{Domain: "example.com", Words: []string{"www"}, Simulate: true, Seed: 1}); !errors.Is(err, context.Canceled) {
+		t.Errorf("a scan under a cancelled context: err = %v, want context.Canceled", err)
 	}
 }

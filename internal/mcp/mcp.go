@@ -394,6 +394,13 @@ func (ss *session) call(ctx context.Context, params json.RawMessage) (any, *rpcE
 		return toolResult(Errorf("cancelled before it started")), nil
 	}
 	defer func() { <-ss.calls }()
+	// Both cases of the select can be ready at once, and it then picks
+	// either: a call cancelled while it waited must not start, and spend
+	// what a tool counts per call, because its slot came free in the same
+	// instant (#541).
+	if ctx.Err() != nil {
+		return toolResult(Errorf("cancelled before it started")), nil
+	}
 	return toolResult(ss.srv.Tools[i].Call(ctx, p.Arguments)), nil
 }
 

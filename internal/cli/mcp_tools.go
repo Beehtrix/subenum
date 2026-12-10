@@ -342,6 +342,10 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 			if err := scanCfg.Validate(); err != nil {
 				return notRunReport(scanCfg, err).result()
 			}
+			// Nor does a call cancelled before this point (#541).
+			if ctx.Err() != nil {
+				return mcp.Errorf("cancelled before it started")
+			}
 			if calls.Add(1) > int64(cfg.maxCalls) {
 				return mcp.Errorf("session budget spent: the operator allows %d scan calls per session (-max-calls)", cfg.maxCalls)
 			}

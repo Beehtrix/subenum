@@ -1099,3 +1099,33 @@ func TestE2EMCPExplainStats(t *testing.T) {
 		t.Errorf("non-summary input: %q (isError %v)", text, isErr)
 	}
 }
+
+// TestMCPCancelledScanSpendsNoBudget covers #541: a scan call whose request
+// was cancelled before it started sends no query and spends none of the
+// session's -max-calls.
+func TestMCPCancelledScanSpendsNoBudget(t *testing.T) {
+	t.Parallel()
+	zone, err := labzone.Load(filepath.Join("examples", "labs", "lab1-first-scan.zone"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := dnsserver.Listen(dnsserver.Options{}, zone.Handler([]string{"lab.example"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	tool := scanTool(mcpConfig{allow: []string{"lab.example"}, dnsServer: srv.Addr, maxQueries: 10, rate: 1000,
+		maxDuration: time.Minute, timeout: 5 * time.Second, maxCalls: 1})
+	const call = `{"domain": "lab.example", "words": ["www"]}`
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if r := tool.Call(ctx, json.RawMessage(call)); !r.IsError || !strings.Contains(r.Text, "cancelled before it started") {
+		t.Errorf("cancelled call: %+v, want it refused as cancelled", r)
+	}
+	if n := srv.Queries(); n != 0 {
+		t.Errorf("the cancelled call sent %d queries", n)
+	}
+	if r := tool.Call(t.Context(), json.RawMessage(call)); r.IsError {
+		t.Errorf("the call after it: %s; want the session's one call still unspent", r.Text)
+	}
+}

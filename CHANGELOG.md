@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `-axfr` and `-nsec-walk` read the NSEC3 parameters of a zone signed with NSEC3 from the DNSSEC probe's answer, and the message that says the zone is not walked reports them: the extra iterations, the salt, and opt-out when set (#477).
+- Library: `ZoneOptions.Attempts` is how many times a step of the NSEC walk is sent when the network fails, as `-attempts` is for the command line's walk; the default stays once (#541).
 - Library: `Stats.WordsDone` is how far a scan got through its candidates in order, where a scan of the rest starts after `MaxQueries` stopped it (#503).
 
 ### Changed
@@ -50,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-dns-server https://:443/dns-query` (a port and no host) and an `https://` resolver with a port outside 1-65535 are refused by the validator instead of failing later with a dial error (#540).
 - `-permute`: a seed label ending in the largest 64-bit number no longer gives a candidate with a wrapped, negative number (#540).
 - An output file whose name is near the file system's length limit can be written: the temporary file beside it no longer needs a longer name than the target (#540).
+- `subenum mcp`: a queued `scan` call cancelled just as its turn came no longer starts, so it cannot spend one of the session's `-max-calls` (#541).
+- Library: `Scan` returns the context's error only when the scan may have been cut short. A scan that finished just before its context ended returned `context.DeadlineExceeded` with a complete result set (#541).
+- Library: a result's `Sources` is a copy the caller may edit. It was a slice shared by every result with the same sources, so an edit showed up in later results and scans (#541).
 - A name whose lookup was sent before `-max-duration` ran out and answered after it still gets the lookups that settle its result. Refused a rate slot, they left a dangling CNAME without its takeover hint, could report a rotating wildcard's answer as a name, and made a recursive scan blame a failed wildcard check for a parent it did not expand (#512).
 - A raw lookup (CNAME, HTTPS, the takeover existence probe) that times out no longer risks setting a past deadline on a pooled socket the next lookup has taken, which failed that lookup with a timeout of its own (#512).
 - `-nsec-walk`: the TCP query after a truncated answer takes its own `-rate` slot and counts toward `-max-queries` and the queries reported, as does the DNSSEC probe's. A server that truncated every answer made the walk send twice its limit (#512).

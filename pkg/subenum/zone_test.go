@@ -5,6 +5,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -264,5 +265,46 @@ func TestZoneSourceNames(t *testing.T) {
 	}
 	if _, err := subenum.NSECWalk(subenum.ZoneOptions{Resolver: walk.Addr, Rate: -1}).Names(ctx, "example.test"); err == nil {
 		t.Error("NSECWalk Names with a negative Rate: no error")
+	}
+}
+
+// TestProbeZoneWalkAttempts covers #541: ZoneOptions.Attempts lets the NSEC
+// walk send a step again when the network fails, as the CLI's -attempts
+// does. With one try a dropped packet ends the walk; with two it lists the
+// zone.
+func TestProbeZoneWalkAttempts(t *testing.T) {
+	z, err := labzone.Parse(strings.NewReader("$DNSSEC nsec\n@ NS ns1\nns1 A 127.0.0.1\nadmin-legacy A 192.0.2.10\nsecret A 192.0.2.11\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := z.Handler([]string{"example.test"})
+	var dropped atomic.Bool
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		// The step after admin-legacy is lost once.
+		if q.Name == "\x00.admin-legacy.example.test" && dropped.CompareAndSwap(false, true) {
+			return dnstest.Dropped
+		}
+		return answer(q)
+	})
+	_, port, err := net.SplitHostPort(srv.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(subenum.SetZonePort(port))
+	opts := subenum.ZoneOptions{Resolver: srv.Addr, WalkNSEC: true, Timeout: 300 * time.Millisecond}
+
+	info, err := subenum.ProbeZone(context.Background(), "example.test", opts)
+	if err != nil || info.WalkStop == "" || len(info.Walked) >= 3 {
+		t.Errorf("one try: info = %+v, err %v; want the walk stopped by the lost step", info, err)
+	}
+	dropped.Store(false)
+	opts.Attempts = 2
+	info, err = subenum.ProbeZone(context.Background(), "example.test", opts)
+	if want := []string{"admin-legacy", "ns1", "secret"}; err != nil || !slices.Equal(info.Walked, want) || info.WalkStop != "" {
+		t.Errorf("two tries: info = %+v, err %v; want Walked %q and no WalkStop", info, err, want)
+	}
+	opts.Attempts = -1
+	if _, err := subenum.ProbeZone(context.Background(), "example.test", opts); err == nil || !strings.Contains(err.Error(), "Attempts") {
+		t.Errorf("a negative Attempts: err = %v", err)
 	}
 }

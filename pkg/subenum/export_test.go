@@ -16,3 +16,6 @@ func SetDoneGrace(d time.Duration) func() {
 	old := doneGrace.Swap(int64(d))
 	return func() { doneGrace.Store(old) }
 }
+
+// CutShort is cutShort, for the test of when Scan reports a context's error.
+var CutShort = cutShort

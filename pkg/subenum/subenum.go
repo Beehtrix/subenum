@@ -635,7 +635,10 @@ func relay(ctx context.Context, out chan<- Event, in <-chan scan.Event, found *f
 		}
 		e := translate(ev)
 		if e.Kind == KindResult {
-			e.Result.Sources = sources(ev)
+			// A copy: the sets are shared by every result that has the same
+			// sources, in every scan of the process, and a caller is free
+			// to edit what it is handed (#541).
+			e.Result.Sources = slices.Clone(sources(ev))
 			if found != nil {
 				found.names = append(found.names, ev.Result.Subdomain)
 				found.records = append(found.records, ev.Result.Records)
@@ -689,6 +692,10 @@ func Scan(ctx context.Context, cfg Config) ([]Result, Stats, error) {
 	var results []Result
 	var stats Stats
 	var failure string
+	// cut is whether a context that has ended cut the scan short. A scan
+	// that had finished when the context ended is complete, and its
+	// results are not an error (#541).
+	cut := true
 	for ev := range events {
 		switch ev.Kind {
 		case KindResult:
@@ -701,10 +708,11 @@ func Scan(ctx context.Context, cfg Config) ([]Result, Stats, error) {
 			}
 		case KindDone:
 			stats = ev.Stats
+			cut = cutShort(ev, cfg.PTR)
 		}
 	}
 	switch {
-	case ctx.Err() != nil:
+	case ctx.Err() != nil && cut:
 		return results, stats, ctx.Err()
 	case failure != "":
 		// The engine's wording names the specific problem.
@@ -713,6 +721,15 @@ func Scan(ctx context.Context, cfg Config) ([]Result, Stats, error) {
 		return results, stats, fmt.Errorf("subenum: scanning %s: stopped early, too many lookups were failing", cfg.Domain)
 	}
 	return results, stats, nil
+}
+
+// cutShort reports whether a scan whose context ended, and whose last event
+// is done, may have left candidates untested: it stopped in its first
+// checks, or tested fewer names than it had. With a PTR pass it always may:
+// the pass runs after the scan's own count is final, and done does not say
+// how far it got.
+func cutShort(done Event, ptr bool) bool {
+	return ptr || done.Stopped || done.Processed < done.Total
 }
 
 // Validate reports the error Run would return for cfg, without starting a

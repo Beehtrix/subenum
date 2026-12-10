@@ -134,6 +134,32 @@ func TestWriterCSVStdoutStreams(t *testing.T) {
 	}
 }
 
+// TestWriterCSVHeaderWithoutResults covers #517: a run that finishes with
+// no results still writes the CSV header, to stdout and to a file, as
+// -format json writes an empty array.
+func TestWriterCSVHeaderWithoutResults(t *testing.T) {
+	var out bytes.Buffer
+	w := New(nil, false, FormatCSV)
+	w.SetStdout(&out)
+	if err := w.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "subdomain,type,value\n"; got != want {
+		t.Errorf("stdout of a run with no results = %q, want %q", got, want)
+	}
+
+	var file bytes.Buffer
+	bw := bufio.NewWriter(&file)
+	fw := NewFile(bw, false, FormatCSV)
+	fw.SetSourcesColumn(true)
+	if err := fw.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := file.String(), "subdomain,type,value,sources\n"; got != want {
+		t.Errorf("file of a run with no results = %q, want %q", got, want)
+	}
+}
+
 // TestWriterCSVFormulaValues checks that a record value a spreadsheet would
 // read as a formula is written with a leading single quote.
 func TestWriterCSVFormulaValues(t *testing.T) {

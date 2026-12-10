@@ -28,7 +28,8 @@ type File struct {
 // CreateFile opens path for writing results. An existing regular file keeps
 // its permissions; a new one gets 0666 less the process umask, as os.Create
 // would, so a umask of 077 keeps results private (#119). A path that is a
-// symlink is followed: the file it points at is replaced and the link kept.
+// symlink is followed: the file it points at is replaced, or created when
+// it does not exist yet, and the link kept.
 func CreateFile(path string) (*File, error) {
 	return createFile(path, true)
 }
@@ -41,6 +42,10 @@ func createFile(path string, follow bool) (*File, error) {
 	if follow {
 		if resolved, err := filepath.EvalSymlinks(path); err == nil {
 			path = resolved
+		} else if errors.Is(err, fs.ErrNotExist) {
+			// A link whose target does not exist yet: the target is
+			// created, as os.Create would, and the link kept (#517).
+			path = linkTarget(path)
 		}
 		stat = os.Stat
 	}
@@ -66,6 +71,28 @@ func createFile(path string, follow bool) (*File, error) {
 		_ = f.Chmod(keep) // best effort; Windows only honors the read-only bit
 	}
 	return &File{Writer: bufio.NewWriter(f), path: path, f: f, tmp: true}, nil
+}
+
+// linkTarget follows the symlinks at path to the file they name, which need
+// not exist; a path that is not a symlink is returned as it is. A chain
+// longer than any real one (a loop) gives path back unchanged.
+func linkTarget(path string) string {
+	p := path
+	for range 40 {
+		fi, err := os.Lstat(p)
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			return p
+		}
+		target, err := os.Readlink(p)
+		if err != nil {
+			return p
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(p), target)
+		}
+		p = target
+	}
+	return path
 }
 
 // WriteFile writes data to path the way CreateFile does: atomically, so a

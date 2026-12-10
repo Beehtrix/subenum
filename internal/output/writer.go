@@ -485,6 +485,9 @@ func (w *Writer) Finish() error {
 	case FormatText:
 		w.writeTextHeaderLocked() // a simulated run with no hits still says so
 	case FormatCSV:
+		// A run with no results still writes the header, as -format json
+		// writes an empty array: a 0-byte file is not recognised as CSV (#517).
+		w.ensureCSV()
 		if w.csvStdout != nil {
 			w.csvStdout.Flush()
 		}

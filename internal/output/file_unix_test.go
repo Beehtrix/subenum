@@ -98,3 +98,42 @@ func TestWriteFileNoFollowReplacesSymlink(t *testing.T) {
 		t.Errorf("state file holds %q, want the new state", data)
 	}
 }
+
+// TestCreateFileFollowsDanglingSymlink covers #517: an -o path that is a
+// symlink to a file that does not exist yet creates that file, as os.Create
+// would, and stays a symlink. The link may be relative and may point at
+// another link.
+func TestCreateFileFollowsDanglingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "out"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "out", "real.txt")
+	middle := filepath.Join(dir, "middle.txt")
+	link := filepath.Join(dir, "link.txt")
+	if err := os.Symlink(filepath.Join("out", "real.txt"), middle); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(middle, link); err != nil {
+		t.Fatal(err)
+	}
+	f, err := CreateFile(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("www.example.com\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "www.example.com\n" {
+		t.Errorf("the link's target holds %q (err %v), want the results", got, err)
+	}
+	for _, l := range []string{link, middle} {
+		if fi, err := os.Lstat(l); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("%s is no longer a symlink (err %v)", l, err)
+		}
+	}
+	noTempFiles(t, dir)
+}

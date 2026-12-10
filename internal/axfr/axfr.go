@@ -151,6 +151,18 @@ func NameServers(ctx context.Context, resolver *net.Resolver, target string, o O
 		found = found[:MaxServers]
 	}
 	skipped := 0
+	// The hosts are resolved at the same time: one after another, eight
+	// that are slow or dead to resolve cost eight timeouts before anything
+	// else happens (#544). Each still takes its two rate slots first, and
+	// what each gave is reported in the order of the NS records.
+	type hostLookup struct {
+		host  string
+		addrs []string
+		err   error
+		asked bool // its rate slots came before ctx ended
+	}
+	var lookups []*hostLookup
+	var wg sync.WaitGroup
 	for _, ns := range found {
 		host := strings.ToLower(strings.TrimSuffix(ns.Host, "."))
 		if o.Skip != nil && o.Skip(host) {
@@ -158,22 +170,33 @@ func NameServers(ctx context.Context, resolver *net.Resolver, target string, o O
 			skipped++
 			continue
 		}
-		if err := dns.WaitRate(ctx, 2); err != nil {
-			break
-		}
-		lookupCtx, cancel := context.WithTimeout(ctx, o.Timeout)
-		// Not net.Resolver.LookupHost, which reads the hosts file (#534).
-		addrs, err := dns.HostAddrs(lookupCtx, resolver, host)
-		cancel()
-		queries += 2 // A and AAAA
-		if err != nil {
-			logf(o.Debug, "-axfr: cannot resolve name server %s: %v", host, err)
+		l := &hostLookup{host: host}
+		lookups = append(lookups, l)
+		wg.Go(func() {
+			if dns.WaitRate(ctx, 2) != nil {
+				return
+			}
+			l.asked = true
+			lookupCtx, cancel := context.WithTimeout(ctx, o.Timeout)
+			defer cancel()
+			// Not net.Resolver.LookupHost, which reads the hosts file (#534).
+			l.addrs, l.err = dns.HostAddrs(lookupCtx, resolver, host)
+		})
+	}
+	wg.Wait()
+	for _, l := range lookups {
+		if !l.asked {
 			continue
 		}
-		if len(addrs) > AddrsPerServer {
-			addrs = addrs[:AddrsPerServer]
+		queries += 2 // A and AAAA
+		if l.err != nil {
+			logf(o.Debug, "-axfr: cannot resolve name server %s: %v", l.host, l.err)
+			continue
 		}
-		servers = append(servers, NameServer{Host: host, Addrs: addrs})
+		if len(l.addrs) > AddrsPerServer {
+			l.addrs = l.addrs[:AddrsPerServer]
+		}
+		servers = append(servers, NameServer{Host: l.host, Addrs: l.addrs})
 	}
 	if len(servers) == 0 && ctx.Err() == nil {
 		// Not "every server refused": none was asked (#536).

@@ -173,6 +173,25 @@ jobs:
         check-latest: true
         cache: false
 
+    # The same cache the build job keeps, at this runner's own paths (#544).
+    # -shuffle is not a cacheable test flag, so the tests still run.
+    - name: Find the Go caches
+      id: go-cache
+      shell: bash
+      run: |
+        echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+        echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Go build artifacts
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: |
+          ${{ steps.go-cache.outputs.build }}
+          ${{ steps.go-cache.outputs.mod }}
+        key: ${{ runner.os }}-go-test-${{ hashFiles('**/go.sum') }}
+        restore-keys: |
+          ${{ runner.os }}-go-test-
+
     - name: Test
       run: go test -shuffle=on ./...
 

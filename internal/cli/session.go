@@ -60,6 +60,7 @@ type session struct {
 	results       []targetResult
 	runs          []resultLog // results per target, for -resume state
 	entryDigests  []string    // per target, for -resume state
+	lastDigest    listDigest  // the wordlist hashed last, usually every target's
 	failedTargets int
 	anyDone       bool
 	anyFailed     bool
@@ -504,7 +505,7 @@ func (s *session) loadInputs() bool {
 		// alone cannot tell that a saved position still means the same entry.
 		for _, target := range s.targets {
 			if t := s.resume.target(target); t != nil && !t.Done && t.Entries != "" {
-				if entries, _, _ := s.words.For(target); entryDigest(entries) != t.Entries {
+				if entries, _, _ := s.words.For(target); s.digest(entries) != t.Entries {
 					out.Error("cannot resume: the wordlist for %s changed since the stopped run (a different -w file or subenum version); start a new scan instead", target)
 					return false
 				}
@@ -874,7 +875,7 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 	// A structured -o file needs them whatever stdout's format is (#501).
 	s.cur.log = resultLog{full: s.format != output.FormatText || s.f.showRecords || s.diff != nil || s.f.followRecs || s.f.ptr ||
 		slices.ContainsFunc(s.outputs, func(t outputTarget) bool { return t.format != output.FormatText })}
-	s.entryDigests[i] = entryDigest(entries)
+	s.entryDigests[i] = s.digest(entries)
 	p.saved = s.resume.target(target)
 	// Passive sources (-ct, -sources) propose names; each is still looked up
 	// like a wordlist entry (#130, #193). One set of the entries serves
@@ -1123,6 +1124,29 @@ func samePath(a, b string) bool {
 		return strings.EqualFold(absA, absB)
 	}
 	return absA == absB
+}
+
+// listDigest is the digest of one wordlist, told by where its entries are
+// held, not by reading them.
+type listDigest struct {
+	first *string
+	n     int
+	sum   string
+}
+
+// digest is entryDigest(entries), computed once for a list held in the same
+// place as the last one. Every -dL target usually gets the same slice of
+// the wordlist, and hashing millions of entries again for each is a fixed
+// cost per target (#544).
+func (s *session) digest(entries []string) string {
+	if len(entries) == 0 {
+		return entryDigest(entries)
+	}
+	if d := s.lastDigest; d.first == &entries[0] && d.n == len(entries) {
+		return d.sum
+	}
+	s.lastDigest = listDigest{first: &entries[0], n: len(entries), sum: entryDigest(entries)}
+	return s.lastDigest.sum
 }
 
 // resumeInput names the flag whose input file is also the -o file at path,

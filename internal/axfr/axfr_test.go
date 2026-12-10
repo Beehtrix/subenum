@@ -214,3 +214,60 @@ func TestTrySaysWhenNoNameServerResolves(t *testing.T) {
 		t.Errorf("Err %q with every name server excluded, want %q", r.Err, want)
 	}
 }
+
+// TestNameServersResolvesHostsAtOnce covers #544: the name server hosts'
+// addresses are looked up at the same time, and come back in the order of
+// the NS records. The server answers no address query until every host has
+// been asked for one, so hosts resolved in turn would each wait in vain;
+// nothing is measured against the clock.
+func TestNameServersResolvesHostsAtOnce(t *testing.T) {
+	const servers = 6
+	var hosts []string
+	for i := range servers {
+		hosts = append(hosts, fmt.Sprintf("ns%d.example.test", i))
+	}
+	var (
+		mu    sync.Mutex
+		asked = map[string]bool{}
+		all   = make(chan struct{})
+		alone atomic.Bool
+	)
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch q.Type {
+		case dnsmessage.TypeNS:
+			return dnstest.Reply{NS: hosts}
+		case dnsmessage.TypeA:
+			mu.Lock()
+			if !asked[q.Name] {
+				asked[q.Name] = true
+				if len(asked) == servers {
+					close(all)
+				}
+			}
+			mu.Unlock()
+			select {
+			case <-all:
+			case <-time.After(5 * time.Second):
+				alone.Store(true) // the other hosts were not asked meanwhile
+			}
+			return dnstest.Reply{A: []string{"127.0.0.1"}}
+		}
+		return dnstest.Reply{}
+	})
+	resolver := dns.NewResolver(30*time.Second, srv.Addr)
+	got, queries, errMsg := NameServers(context.Background(), resolver, "example.test", Options{Timeout: 30 * time.Second})
+	if errMsg != "" || len(got) != servers {
+		t.Fatalf("NameServers = %v (%s), want %d servers", got, errMsg, servers)
+	}
+	for i, ns := range got {
+		if ns.Host != hosts[i] {
+			t.Errorf("server %d is %s, want %s: the NS order is lost", i, ns.Host, hosts[i])
+		}
+	}
+	if alone.Load() {
+		t.Error("a host's lookup waited for the others in vain: they were resolved one after another")
+	}
+	if want := int64(1 + 2*servers); queries != want {
+		t.Errorf("%d queries counted, want %d (the NS lookup, and A and AAAA per host)", queries, want)
+	}
+}

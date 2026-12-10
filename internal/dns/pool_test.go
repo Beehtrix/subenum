@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,19 +130,35 @@ func TestQueriesFor(t *testing.T) {
 // TestResolveTypesAtOnce covers #250: a name's record types are looked up
 // at the same time, so two slow types cost one delay, not two, and the
 // records still come back in the order of types.
+//
+// The server answers neither query until both have arrived, so lookups made
+// one after another never get an answer in time; nothing is measured against
+// the clock (#511).
 func TestResolveTypesAtOnce(t *testing.T) {
-	const delay = 300 * time.Millisecond
-	srv := startTestDNS(t, map[string]testReply{"www.example.com": {A: "192.0.2.10", AAAA: "2001:db8::10", DelayA: delay, DelayAAAA: delay}})
-	l := Lookup{Resolver: srv.Resolver(2 * time.Second), Timeout: 2 * time.Second, Types: []string{"A", "AAAA"}}
-	recs, elapsed, err := l.ResolveTypes(context.Background(), "www.example.com")
+	var arrived atomic.Int64
+	var alone atomic.Bool
+	both := make(chan struct{})
+	srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply {
+		if arrived.Add(1) == 2 {
+			close(both)
+		}
+		select {
+		case <-both:
+		case <-time.After(5 * time.Second):
+			alone.Store(true) // the other type was not asked while this one waited
+		}
+		return dnstest.Reply{A: []string{"192.0.2.10"}, AAAA: []string{"2001:db8::10"}}
+	})
+	l := Lookup{Resolver: NewResolver(30*time.Second, srv.Addr), Timeout: 30 * time.Second, Types: []string{"A", "AAAA"}}
+	recs, _, err := l.ResolveTypes(context.Background(), "www.example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(recs) != 2 || recs[0].Type != "A" || recs[1].Type != "AAAA" {
 		t.Errorf("records = %v, want A then AAAA", recs)
 	}
-	if elapsed >= 2*delay-50*time.Millisecond {
-		t.Errorf("A and AAAA took %v; looked up one after another they take %v, at once about %v", elapsed, 2*delay, delay)
+	if alone.Load() {
+		t.Error("a lookup waited for the other type in vain: they were made one after another")
 	}
 }
 

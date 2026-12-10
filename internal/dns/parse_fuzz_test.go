@@ -106,3 +106,52 @@ func TestValidTargetLimits(t *testing.T) {
 		}
 	}
 }
+
+// FuzzReadDelegation (#511): no reply from a parent zone's server makes the
+// delegation parser panic, and every name server host it returns is a host
+// name within the DNS limits, at most maxDelegationHosts of them.
+func FuzzReadDelegation(f *testing.F) {
+	const id, name = 0x4243, "old.example.com"
+	seed := func(section func(*dnsmessage.Builder) error, hosts ...string) {
+		b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: id, Response: true})
+		if err := b.StartQuestions(); err != nil {
+			f.Fatal(err)
+		}
+		if err := b.Question(dnsmessage.Question{Name: dnsmessage.MustNewName(name + "."), Type: dnsmessage.TypeNS, Class: dnsmessage.ClassINET}); err != nil {
+			f.Fatal(err)
+		}
+		if err := section(&b); err != nil {
+			f.Fatal(err)
+		}
+		for _, host := range hosts {
+			h := dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName(name + "."), Type: dnsmessage.TypeNS, Class: dnsmessage.ClassINET, TTL: 60}
+			if err := b.NSResource(h, dnsmessage.NSResource{NS: dnsmessage.MustNewName(host)}); err != nil {
+				f.Fatal(err)
+			}
+		}
+		msg, err := b.Finish()
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(msg)
+	}
+	seed((*dnsmessage.Builder).StartAuthorities, "ns1.gone.example.net.", "ns2.gone.example.net.")
+	seed((*dnsmessage.Builder).StartAnswers, "ns1.example.com.")
+	seed((*dnsmessage.Builder).StartAuthorities, "bad\x1b[31m.example.net.", "two words.example.net.")
+	seed((*dnsmessage.Builder).StartAuthorities)
+	f.Add([]byte{0x42, 0x43, 0x81, 0x83, 0, 0, 0, 0, 0, 1, 0, 0})
+	f.Fuzz(func(t *testing.T, msg []byte) {
+		hosts, err := readDelegation(msg, id, name)
+		if err != nil {
+			return
+		}
+		if len(hosts) > maxDelegationHosts {
+			t.Errorf("%d hosts, more than the bound of %d", len(hosts), maxDelegationHosts)
+		}
+		for _, h := range hosts {
+			if !hostNameOK(h) {
+				t.Errorf("accepted name server host %q", h)
+			}
+		}
+	})
+}

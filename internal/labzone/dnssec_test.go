@@ -1,9 +1,12 @@
 package labzone
 
 import (
+	"context"
+	"net"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TMHSDigital/subenum/internal/dnsserver"
 	"golang.org/x/net/dns/dnsmessage"
@@ -54,5 +57,74 @@ func TestDNSSECDirective(t *testing.T) {
 	}
 	if _, err := Parse(strings.NewReader("$DNSSEC yes\n")); err == nil || !strings.Contains(err.Error(), "nsec, nsec3 or none") {
 		t.Errorf("bad argument: %v", err)
+	}
+}
+
+// TestWildcardProofOnTheWire covers #511: a signed lab zone's server puts
+// the proof that the name itself does not exist in the authority section of
+// a wildcard's answer, as the message a client parses, for NSEC and NSEC3.
+func TestWildcardProofOnTheWire(t *testing.T) {
+	const body = "www A 192.0.2.10\n*.dev A 192.0.2.99\n"
+	for denial, proof := range map[string]dnsmessage.Type{"nsec": 47, "nsec3": 50} {
+		t.Run(denial, func(t *testing.T) {
+			srv, err := dnsserver.Listen(dnsserver.Options{}, mustParse(t, "$DNSSEC "+denial+"\n"+body).Handler([]string{"lab.example"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer srv.Close()
+			b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 7})
+			if err := b.StartQuestions(); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Question(dnsmessage.Question{Name: dnsmessage.MustNewName("x.dev.lab.example."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}); err != nil {
+				t.Fatal(err)
+			}
+			query, err := b.Finish()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var d net.Dialer
+			conn, err := d.DialContext(context.Background(), "udp", srv.Addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+			if _, err := conn.Write(query); err != nil {
+				t.Fatal(err)
+			}
+			buf := make([]byte, 65535)
+			n, err := conn.Read(buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var p dnsmessage.Parser
+			if _, err := p.Start(buf[:n]); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.SkipAllQuestions(); err != nil {
+				t.Fatal(err)
+			}
+			answers, err := p.AllAnswers()
+			if err != nil || len(answers) != 1 || answers[0].Header.Type != dnsmessage.TypeA {
+				t.Fatalf("answer section %v (err %v), want the wildcard's A record", answers, err)
+			}
+			proofs := 0
+			for {
+				h, err := p.AuthorityHeader()
+				if err != nil {
+					break
+				}
+				if h.Type == proof {
+					proofs++
+				}
+				if err := p.SkipAuthority(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if proofs == 0 {
+				t.Errorf("the authority section has no type %d record", proof)
+			}
+		})
 	}
 }

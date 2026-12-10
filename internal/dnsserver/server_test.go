@@ -147,3 +147,59 @@ func TestCloseStreamsAfter(t *testing.T) {
 		t.Errorf("second query on the connection was answered (%d bytes); want it closed", n)
 	}
 }
+
+// TestWildcardAnswerCarriesItsProof covers #511: an answer with records
+// that also carries NSEC or NSEC3 records, as a wildcard's answer from a
+// signed zone does, puts the records in the answer section and the proof in
+// the authority section of the message on the wire.
+func TestWildcardAnswerCarriesItsProof(t *testing.T) {
+	const typeNSEC, typeNSEC3 = dnsmessage.Type(47), dnsmessage.Type(50)
+	for _, tc := range []struct {
+		name  string
+		reply Reply
+		proof dnsmessage.Type
+		owner string
+	}{
+		{"nsec", Reply{A: []string{"192.0.2.1"}, NSEC: []NSEC{{Owner: "*.dev.lab.example", Next: "www.lab.example"}}}, typeNSEC, "*.dev.lab.example."},
+		{"nsec3", Reply{A: []string{"192.0.2.1"}, NSEC3: []NSEC3{{Zone: "lab.example", Hash: NSEC3Hash("*.dev.lab.example"), Next: NSEC3Hash("www.lab.example")}}}, typeNSEC3, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, err := Listen(Options{}, func(Query) Reply { return tc.reply })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer srv.Close()
+			var p dnsmessage.Parser
+			if _, err := p.Start(exchangeUDP(t, srv.Addr, query(t, "x.dev.lab.example."))); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.SkipAllQuestions(); err != nil {
+				t.Fatal(err)
+			}
+			answers, err := p.AllAnswers()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(answers) != 1 || answers[0].Header.Type != dnsmessage.TypeA {
+				t.Errorf("answer section %v, want the one A record", answers)
+			}
+			var proofs []string
+			for {
+				h, err := p.AuthorityHeader()
+				if err != nil {
+					break
+				}
+				if h.Type != tc.proof {
+					t.Errorf("authority section holds a type %d record, want only type %d", h.Type, tc.proof)
+				}
+				proofs = append(proofs, h.Name.String())
+				if err := p.SkipAuthority(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(proofs) != 1 || tc.owner != "" && proofs[0] != tc.owner {
+				t.Errorf("authority section owners %q, want one type %d record (owner %q)", proofs, tc.proof, tc.owner)
+			}
+		})
+	}
+}

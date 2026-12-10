@@ -86,20 +86,25 @@ func TestRateLimiterCancel(t *testing.T) {
 // TestRateLimiterSendDeadline covers #460: a slot at or after the send
 // deadline is refused at once and not reserved, and reserveN hands out all of
 // a name's slots or none.
+//
+// The slots are an hour apart and are reserved without being waited for, so
+// no stall of the machine can move one across the deadline, and nothing is
+// measured against the clock (#511). A refusal that slept for its slot
+// first would run into the test's timeout.
 func TestRateLimiterSendDeadline(t *testing.T) {
-	l := NewRateLimiter(10) // 100ms apart
-	ctx := WithSendDeadline(context.Background(), time.Now().Add(250*time.Millisecond))
-	for i := range 3 { // slots at about 0, 100 and 200ms
-		if err := l.Wait(ctx); err != nil {
+	l := NewRateLimiter(1)
+	l.interval = time.Hour
+	ctx := WithSendDeadline(context.Background(), time.Now().Add(150*time.Minute))
+	if err := l.Wait(ctx); err != nil { // the slot is now: no wait
+		t.Fatalf("slot 0: %v", err)
+	}
+	for i := 1; i < 3; i++ { // slots an hour and two hours ahead
+		if _, _, err := l.reserveN(ctx, 1); err != nil {
 			t.Fatalf("slot %d: %v", i, err)
 		}
 	}
-	start := time.Now()
 	if err := l.Wait(ctx); !errors.Is(err, ErrPastDeadline) {
 		t.Fatalf("slot past the deadline: %v, want ErrPastDeadline", err)
-	}
-	if waited := time.Since(start); waited > 50*time.Millisecond {
-		t.Errorf("refusal took %v, want immediate", waited)
 	}
 	if l.reserved != 3 {
 		t.Errorf("reserved %d slots, want the refused one left out", l.reserved)
@@ -108,12 +113,13 @@ func TestRateLimiterSendDeadline(t *testing.T) {
 		t.Error("ErrPastDeadline must classify as canceled, not as a resolver failure")
 	}
 
-	m := NewRateLimiter(10)
-	ctx = WithSendDeadline(context.Background(), time.Now().Add(150*time.Millisecond))
+	m := NewRateLimiter(1)
+	m.interval = time.Hour
+	ctx = WithSendDeadline(context.Background(), time.Now().Add(90*time.Minute))
 	if _, _, err := m.reserveN(ctx, 3); !errors.Is(err, ErrPastDeadline) || m.reserved != 0 {
 		t.Errorf("reserveN(3) past the deadline: err %v, reserved %d; want ErrPastDeadline and none", err, m.reserved)
 	}
-	if _, step, err := m.reserveN(ctx, 2); err != nil || step != 100*time.Millisecond || m.reserved != 2 {
+	if _, step, err := m.reserveN(ctx, 2); err != nil || step != time.Hour || m.reserved != 2 {
 		t.Errorf("reserveN(2): err %v, step %v, reserved %d", err, step, m.reserved)
 	}
 	if WithSendDeadline(context.Background(), time.Time{}) != context.Background() {

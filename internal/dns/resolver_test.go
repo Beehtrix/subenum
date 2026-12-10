@@ -485,20 +485,31 @@ func TestResolveTypesSlowADoesNotStarveAAAA(t *testing.T) {
 }
 
 // TestFingerprintProbesConcurrent covers #464: the five initial wildcard
-// probes go out together, so against a server 200 ms away the check takes
-// about one round trip, not five.
+// probes go out together. The server answers none of them until all five
+// have arrived, so probes sent one after another never get an answer in
+// time; nothing is measured against the clock (#511).
 func TestFingerprintProbesConcurrent(t *testing.T) {
+	var arrived atomic.Int64
+	var alone atomic.Bool
+	all := make(chan struct{})
 	srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply {
-		return dnstest.Reply{RCode: dnsmessage.RCodeNameError, Delay: 200 * time.Millisecond}
+		if arrived.Add(1) == fingerprintProbes {
+			close(all)
+		}
+		select {
+		case <-all:
+		case <-time.After(5 * time.Second):
+			alone.Store(true) // the others were not sent while this one waited
+		}
+		return dnstest.Reply{RCode: dnsmessage.RCodeNameError}
 	})
-	start := time.Now()
-	l := Lookup{Resolver: NewResolver(2*time.Second, srv.Addr), Timeout: 2 * time.Second, Attempts: 1, Types: []string{"A"}}
+	l := Lookup{Resolver: NewResolver(30*time.Second, srv.Addr), Timeout: 30 * time.Second, Attempts: 1, Types: []string{"A"}}
 	is, fp, err := l.FingerprintWildcard(context.Background(), "example.com")
 	if err != nil || is || len(fp) != 0 {
 		t.Fatalf("FingerprintWildcard = %v, %v, %v; want no wildcard", is, fp, err)
 	}
-	if elapsed := time.Since(start); elapsed > 700*time.Millisecond {
-		t.Errorf("five probes took %v at 200 ms each: they were sent one after another", elapsed)
+	if alone.Load() {
+		t.Error("a probe waited for the others in vain: they were sent one after another")
 	}
 	if n := srv.Queries(); n != fingerprintProbes {
 		t.Errorf("%d probe queries, want %d", n, fingerprintProbes)

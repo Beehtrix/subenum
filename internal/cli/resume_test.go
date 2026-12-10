@@ -252,6 +252,50 @@ func TestE2EResumeChangesPacing(t *testing.T) {
 	}
 }
 
+// TestE2EResumeKeepsRecordsInStructuredFile covers #501: with text on
+// stdout and a JSONL -o file, the names found before the stop keep their
+// records in the file the resumed run writes.
+func TestE2EResumeKeepsRecordsInStructuredFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state.json")
+	outPath := filepath.Join(dir, "out.jsonl")
+	wl := writeFile(t, "wl.txt", hostWords(120))
+	// -rate 20 with 120 words needs about 6 s; the budget is 1 s.
+	code, out := runCLIMerged(t, "-simulate", "-seed", "3", "-hit-rate", "100", "-progress=false", "-w", wl, "-o", outPath,
+		"-t", "1", "-rate", "20", "-max-duration", "1s", "-state", state, "example.com")
+	if code != 0 {
+		t.Fatalf("first run: exit %d\n%s", code, out)
+	}
+	data, err := os.ReadFile(state)
+	if err != nil {
+		t.Fatalf("first run saved no state: %v", err)
+	}
+	var st resumeState
+	if err := json.Unmarshal(data, &st); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Targets) != 1 || len(st.Targets[0].Results) == 0 {
+		t.Fatalf("the stopped run saved no results: %+v", st.Targets)
+	}
+	if code, out := runCLIMerged(t, "-resume", state, "-rate", "0", "-t", "8", "-max-duration", "1h"); code != 0 {
+		t.Fatalf("resume: exit %d\n%s", code, out)
+	}
+	file, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, _ := jsonlRecords(t, string(file))
+	if len(results) != 120 {
+		t.Fatalf("the file has %d results, want 120", len(results))
+	}
+	for _, r := range results {
+		if len(r.Records) == 0 {
+			t.Errorf("%s has no records in the resumed run's file", r.Subdomain)
+		}
+	}
+}
+
 // TestE2EResumeCountsRefoundNamesOnce covers #156: the resume point lags the
 // saved results by up to a worker pool's worth of names, so a resumed scan
 // finds some of them again; they are counted once.

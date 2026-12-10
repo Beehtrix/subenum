@@ -871,7 +871,9 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 	// when the output shows them, -diff compares them (#183), or a resume
 	// follows them again (-follow-records, #432), or -ptr looks up their
 	// addresses (#436).
-	s.cur.log = resultLog{full: s.format != output.FormatText || s.f.showRecords || s.diff != nil || s.f.followRecs || s.f.ptr}
+	// A structured -o file needs them whatever stdout's format is (#501).
+	s.cur.log = resultLog{full: s.format != output.FormatText || s.f.showRecords || s.diff != nil || s.f.followRecs || s.f.ptr ||
+		slices.ContainsFunc(s.outputs, func(t outputTarget) bool { return t.format != output.FormatText })}
 	s.entryDigests[i] = entryDigest(entries)
 	p.saved = s.resume.target(target)
 	// Passive sources (-ct, -sources) propose names; each is still looked up

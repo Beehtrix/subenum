@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - When the finished results cannot replace the `-o` file at the end of a run (the file is open in a program that locks it, or is a single bind-mounted file), the temporary file that holds them is kept and the error names it, instead of the output being deleted. The same goes for the `-stats`, `-sarif` and `-inconclusive` files and the TUI's output file (#499).
 - A run that reads `-exclude-file`, `-r` or `-takeover-providers` from stdin no longer saves a resume state: the resumed run could not read them again, and with `-exclude-file -` it queried names the first run had ruled out of scope. The notice names the flag (#500).
+- `-resume` with text on stdout and a JSONL, JSON or CSV `-o` file: the names found before the stop keep their records in the file the resumed run writes. The state kept names only, so those lines had no records (#501).
 
 ## [0.14.0] - 2026-12-09
 

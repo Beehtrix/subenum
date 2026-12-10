@@ -108,8 +108,11 @@ func createTemp(dir, prefix string) (*os.File, error) {
 // Close flushes and closes the file. With commit set, the temporary file
 // replaces the target; otherwise it is discarded and the target is left as it
 // was. A failed flush or close also discards it rather than replacing a good
-// file with a truncated one. Close returns the first error and is safe to call
-// more than once.
+// file with a truncated one. When the complete temporary file cannot replace
+// the target (the target is open in a program that locks it, or is a
+// bind-mounted file), it is kept and the error names it, so the run's output
+// is not lost (#499). Close returns the first error and is safe to call more
+// than once.
 func (f *File) Close(commit bool) error {
 	if f.closed {
 		return nil
@@ -126,6 +129,7 @@ func (f *File) Close(commit bool) error {
 		if err = os.Rename(f.f.Name(), f.path); err == nil {
 			return nil
 		}
+		return fmt.Errorf("%w; the output is kept in %s", err, f.f.Name())
 	}
 	_ = os.Remove(f.f.Name())
 	return err

@@ -219,8 +219,9 @@ func TestE2EReportFileWriteErrors(t *testing.T) {
 }
 
 // TestE2EOutputFileCommitFailure covers #304 (and #30): when the finished
-// results cannot replace the -o path, the error is printed once, the run
-// exits 1 and no temporary file is left.
+// results cannot replace the -o path, the error is printed once and the run
+// exits 1. The temporary file that holds the results is kept and named in
+// the error, so the run's output is not lost (#499).
 func TestE2EOutputFileCommitFailure(t *testing.T) {
 	t.Parallel()
 	wl := writeFile(t, "wl.txt", e2eWords)
@@ -247,8 +248,21 @@ func TestE2EOutputFileCommitFailure(t *testing.T) {
 	if got := strings.Count(stderr.String(), "writing output file"); got != 1 {
 		t.Errorf("\"writing output file\" printed %d times, want once:\n%s", got, stderr.String())
 	}
-	if left, _ := os.ReadDir(dir); len(left) != 1 {
-		t.Errorf("files left beside the -o path: %v", left)
+	left, _ := os.ReadDir(dir)
+	var kept string
+	for _, e := range left {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			kept = filepath.Join(dir, e.Name())
+		}
+	}
+	if len(left) != 2 || kept == "" {
+		t.Fatalf("want the -o path and the kept temporary file, got: %v", left)
+	}
+	if got, _ := os.ReadFile(kept); !strings.Contains(string(got), "www.example.com") {
+		t.Errorf("the kept file does not hold the results: %q", got)
+	}
+	if !strings.Contains(stderr.String(), kept) {
+		t.Errorf("stderr does not name the kept file %s:\n%s", kept, stderr.String())
 	}
 }
 

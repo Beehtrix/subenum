@@ -90,6 +90,49 @@ func TestFileDiscardKeepsTarget(t *testing.T) {
 	noTempFiles(t, dir)
 }
 
+// TestFileKeepsOutputWhenRenameFails covers #499: when the finished
+// temporary file cannot replace the target, it is kept and the error says
+// where, instead of the run's output being deleted.
+func TestFileKeepsOutputWhenRenameFails(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "results.txt")
+	f, err := CreateFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("found.example.com\n"); err != nil {
+		t.Fatal(err)
+	}
+	// A non-empty directory now in the target's place cannot be renamed
+	// over, on any platform.
+	if err := os.MkdirAll(filepath.Join(path, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err = f.Close(true)
+	if err == nil {
+		t.Fatal("Close succeeded although the target cannot be replaced")
+	}
+	entries, rerr := os.ReadDir(dir)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	var kept string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			kept = filepath.Join(dir, e.Name())
+		}
+	}
+	if kept == "" {
+		t.Fatalf("the temporary file was removed; error: %v", err)
+	}
+	if got, _ := os.ReadFile(kept); string(got) != "found.example.com\n" {
+		t.Errorf("kept file holds %q", got)
+	}
+	if !strings.Contains(err.Error(), kept) {
+		t.Errorf("error %q does not name the kept file %s", err, kept)
+	}
+}
+
 // TestWriteFile covers the helper the side files share (#331): it replaces
 // an existing file without leaving a temporary file, and fails cleanly when
 // the file cannot be created.

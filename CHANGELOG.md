@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Lab zones: `$DNSSEC nsec3` now answers from a full NSEC3 chain (SHA-1, no extra iterations, no salt) over the zone's names and their ancestors, with the closest encloser proof for a name that does not exist, in place of a single placeholder record (#477).
 
+### Fixed
+- When the finished results cannot replace the `-o` file at the end of a run (the file is open in a program that locks it, or is a single bind-mounted file), the temporary file that holds them is kept and the error names it, instead of the output being deleted. The same goes for the `-stats`, `-sarif` and `-inconclusive` files and the TUI's output file (#499).
+
 ## [0.14.0] - 2026-12-09
 
 ### Added

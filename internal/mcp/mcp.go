@@ -35,6 +35,18 @@ const maxMessage = 16 << 20
 // ping and notifications/cancelled still work when it is full.
 const maxPendingCalls = 8
 
+// maxPendingRequests bounds the other requests (ping, initialize,
+// tools/list, unknown methods) one session holds until their replies are
+// written. They are answered at once, so the bound is only met by a client
+// that sends requests without reading the replies; past it a request is
+// refused on the reading loop, whose blocked write then stops the session
+// from taking in more (#515).
+const maxPendingRequests = 32
+
+// maxIDBytes bounds a request's id, which every reply echoes and a pending
+// request holds (#515).
+const maxIDBytes = 1024
+
 // JSON-RPC error codes.
 const (
 	codeParse          = -32700
@@ -123,6 +135,8 @@ type session struct {
 	// pending bounds the tool calls running or waiting for calls, each of
 	// which holds its arguments, up to maxMessage, in memory (#365).
 	pending chan struct{}
+	// requests bounds the other requests whose replies are not written yet.
+	requests chan struct{}
 
 	mu      sync.Mutex
 	cancels map[string]context.CancelFunc // in-flight requests by ID
@@ -141,7 +155,8 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	ss := &session{
 		srv: s, w: w, stop: cancel,
 		calls: make(chan struct{}, 1), pending: make(chan struct{}, maxPendingCalls),
-		cancels: map[string]context.CancelFunc{},
+		requests: make(chan struct{}, maxPendingRequests),
+		cancels:  map[string]context.CancelFunc{},
 	}
 	// When input ends, finish what was asked, for clients that send their
 	// requests and close stdin; ctx, or a client that stopped reading, stops
@@ -235,6 +250,11 @@ func (ss *session) dispatch(ctx context.Context, line []byte) {
 		ss.reply(nil, nil, &rpcError{codeParse, "parse error: " + err.Error()})
 		return
 	}
+	if len(req.ID) > maxIDBytes {
+		// Not echoed: the id is what is wrong with it.
+		ss.reply(nil, nil, &rpcError{codeInvalidRequest, fmt.Sprintf("the request id is too long: at most %d bytes", maxIDBytes)})
+		return
+	}
 	if req.JSONRPC != "2.0" || req.Method == "" {
 		if len(req.ID) > 0 {
 			ss.reply(req.ID, nil, &rpcError{codeInvalidRequest, `a request needs "jsonrpc": "2.0" and a method`})
@@ -265,6 +285,14 @@ func (ss *session) dispatch(ctx context.Context, line []byte) {
 			ss.reply(req.ID, nil, &rpcError{codeInvalidRequest, fmt.Sprintf("too many tool calls pending: at most %d may run or wait at once", maxPendingCalls)})
 			return
 		}
+	} else {
+		select {
+		case ss.requests <- struct{}{}:
+		default:
+			ss.mu.Unlock()
+			ss.reply(req.ID, nil, &rpcError{codeInvalidRequest, fmt.Sprintf("too many requests pending: at most %d may wait for their replies to be read", maxPendingRequests)})
+			return
+		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	ss.cancels[key] = cancel
@@ -273,6 +301,8 @@ func (ss *session) dispatch(ctx context.Context, line []byte) {
 		defer func() {
 			if toolCall {
 				<-ss.pending
+			} else {
+				<-ss.requests
 			}
 			ss.mu.Lock()
 			delete(ss.cancels, key)

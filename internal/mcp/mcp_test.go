@@ -388,6 +388,48 @@ func TestPendingToolCallsAreBounded(t *testing.T) {
 	}
 }
 
+// TestPendingRequestsAreBounded covers #515: a client that sends requests
+// without reading the replies holds at most maxPendingRequests of them; the
+// next is refused, and its reply waits on the reading loop, so no more are
+// taken in. A request id longer than maxIDBytes is refused without being
+// echoed.
+func TestPendingRequestsAreBounded(t *testing.T) {
+	send, recv, _ := serve(t, &Server{})
+	// Nothing reads the replies yet, so each ping keeps its slot.
+	for id := 1; id <= maxPendingRequests+1; id++ {
+		send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"ping"}`, id))
+	}
+	// A sent line has been read, not yet answered: give the last one time
+	// to meet the full bound before the first reply is read and frees a slot.
+	time.Sleep(200 * time.Millisecond)
+	refused := 0
+	for range maxPendingRequests + 1 {
+		m := recv()
+		e, isErr := m["error"].(map[string]any)
+		switch {
+		case !isErr && m["id"] != float64(maxPendingRequests+1):
+		case isErr && m["id"] == float64(maxPendingRequests+1) && e["code"] == float64(codeInvalidRequest) && strings.Contains(fmt.Sprint(e["message"]), "too many requests pending"):
+			refused++
+		default:
+			t.Errorf("unexpected reply: %v", m)
+		}
+	}
+	if refused != 1 {
+		t.Errorf("%d requests refused, want the one past the bound", refused)
+	}
+	// The slots are free again.
+	send(`{"jsonrpc":"2.0","id":"after","method":"ping"}`)
+	if m := recv(); m["id"] != "after" || m["result"] == nil {
+		t.Errorf("ping after the replies were read: %v", m)
+	}
+
+	send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"method":"ping"}`, strings.Repeat("x", maxIDBytes+1)))
+	m := recv()
+	if e, ok := m["error"].(map[string]any); !ok || m["id"] != nil || e["code"] != float64(codeInvalidRequest) {
+		t.Errorf("request with an oversized id: %v, want an invalid-request error with a null id", m)
+	}
+}
+
 // brokenWriter fails every write, like a pipe whose reader has exited.
 type brokenWriter struct{}
 

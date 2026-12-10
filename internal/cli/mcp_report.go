@@ -128,11 +128,18 @@ func notRunReport(cfg subenum.Config, err error) *mcpReport {
 func noInconclusiveList(o *scan.Options) { o.ListInconclusive = false }
 
 // runMCPScan runs one scan and reports it. offset is where cfg.Words starts
-// in the call's word list, for the report's next_offset.
-func runMCPScan(ctx context.Context, cfg subenum.Config, offset int) *mcpReport {
+// in the call's word list, for the report's next_offset. zoneServer, when
+// set, is a lab's server: it receives the queries meant for the zone's own
+// name servers (the delegation checks NS in types asks for), as the command
+// line's lab mode sends them, so a lab call sends nothing off the machine
+// (#515). "" sends them to the name servers' addresses.
+func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zoneServer string) *mcpReport {
 	cfg.Logf = func(string, ...any) {} // standard output carries the protocol
 	// The report never lists inconclusive names, so the scan keeps none (#349).
-	events, err := libhook.Run[subenum.Config, subenum.Event](ctx, cfg, noInconclusiveList)
+	events, err := libhook.Run[subenum.Config, subenum.Event](ctx, cfg, func(o *scan.Options) {
+		noInconclusiveList(o)
+		o.ZoneServer = zoneServer
+	})
 	if err != nil {
 		return notRunReport(cfg, err)
 	}
@@ -179,11 +186,11 @@ func runMCPScan(ctx context.Context, cfg subenum.Config, offset int) *mcpReport 
 
 // runMCPCall runs a call's scan and, when it asked for permute, the
 // permutation pass after it (#405).
-func runMCPCall(ctx context.Context, cfg subenum.Config, offset int, permute bool) *mcpReport {
+func runMCPCall(ctx context.Context, cfg subenum.Config, offset int, permute bool, zoneServer string) *mcpReport {
 	start := time.Now()
-	report := runMCPScan(ctx, cfg, offset)
+	report := runMCPScan(ctx, cfg, offset, zoneServer)
 	if permute {
-		report.Permutation = permutationPass(ctx, cfg, report, time.Since(start))
+		report.Permutation = permutationPass(ctx, cfg, report, time.Since(start), zoneServer)
 	}
 	return report
 }
@@ -192,7 +199,7 @@ func runMCPCall(ctx context.Context, cfg subenum.Config, offset int, permute boo
 // scan did not already test, as the CLI's -permute does, within what the
 // scan left of cfg's max_queries and time budget. Its finds join report's
 // results.
-func permutationPass(ctx context.Context, cfg subenum.Config, report *mcpReport, elapsed time.Duration) *mcpPermutation {
+func permutationPass(ctx context.Context, cfg subenum.Config, report *mcpReport, elapsed time.Duration, zoneServer string) *mcpPermutation {
 	p := &mcpPermutation{}
 	if report.Error != "" || ctx.Err() != nil || report.Verdict == verdictNotRun {
 		p.Verdict, p.Reason = verdictNotRun, "the scan stopped early, so no permutation pass ran"
@@ -245,7 +252,7 @@ func permutationPass(ctx context.Context, cfg subenum.Config, report *mcpReport,
 	if cfg.MaxDuration > 0 {
 		pcfg.MaxDuration = left
 	}
-	pr := runMCPScan(ctx, pcfg, 0)
+	pr := runMCPScan(ctx, pcfg, 0, zoneServer)
 	seen := map[string]bool{}
 	for _, r := range report.Results {
 		seen[r.Name] = true

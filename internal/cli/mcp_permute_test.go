@@ -257,6 +257,25 @@ func TestE2EMCPSRVAndFollowRecords(t *testing.T) {
 	}
 }
 
+// TestE2EMCPLabDelegationStaysLocal covers #515: with NS in types, the
+// delegation check of a name that ends SERVFAIL is asked of the zone's name
+// servers, and in lab_scan those are the lab server, as on the command
+// line. Sent to the address the scenario gives its name server, the check
+// would leave the machine and time out, and legacy would have no hint.
+func TestE2EMCPLabDelegationStaysLocal(t *testing.T) {
+	t.Parallel()
+	_, replies := runMCPSession(t, nil,
+		mcpCall{"lab_scan", `{"scenario": "lab9-dangling-delegation", "words": ["www", "legacy"], "types": ["A", "NS"]}`})
+	r := mcpReportOf(t, replies[0])
+	hints := map[string]string{}
+	for _, res := range r.Results {
+		hints[res.Name] = res.Takeover
+	}
+	if hint, ok := hints["legacy.lab.example"]; !ok || hint != "dangling-ns" {
+		t.Errorf("legacy.lab.example: found %v, takeover %q; want it found with dangling-ns (results %v, outcomes %+v)", ok, hint, r.Results, r.Outcomes)
+	}
+}
+
 // TestE2EMCPPTR covers #476: scan takes ptr, the command line's -ptr, run
 // by the library's pass. A name only a PTR record gives joins the results,
 // a stale PTR name does not, the report's ptr counts the pass, and a

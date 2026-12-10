@@ -230,7 +230,7 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 				zone = mcpAskZone(ctx, labDomain, &scanCfg, mcpZoneAsk{transfer: args.ZoneTransfer, walk: args.NSECWalk,
 					resolver: srv.Addr, server: srv.Addr, timeout: labTimeout, rate: args.Rate})
 			}
-			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute)
+			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, srv.Addr)
 			report.Scenario = args.Scenario
 			report.ZoneTransfer, report.NSECWalk = zone.transfer, zone.walk
 			return report.result()
@@ -350,7 +350,7 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 				zone = mcpAskZone(ctx, domain, &scanCfg, mcpZoneAsk{transfer: args.ZoneTransfer, walk: args.NSECWalk,
 					resolver: cfg.dnsServer, port: cfg.transferPort, timeout: cfg.timeout, rate: cfg.rate})
 			}
-			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute)
+			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, "")
 			report.ZoneTransfer, report.NSECWalk = zone.transfer, zone.walk
 			for _, c := range counted {
 				s := mcpSource{Name: c.name, Names: c.names}

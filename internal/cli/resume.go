@@ -297,7 +297,9 @@ func (st *resumeState) checkSettings(fs *flag.FlagSet, d *defaultsLoader) error 
 	now := effectiveSettings(fs)
 	names := make([]string, 0, len(st.Settings))
 	for name := range st.Settings {
-		if _, pacing := pacingFlags[name]; !pacing {
+		// -retries is the deprecated spelling of the pacing flag -attempts,
+		// which may replace it on a resume (#513).
+		if _, pacing := pacingFlags[name]; !pacing && name != "retries" {
 			names = append(names, name)
 		}
 	}
@@ -401,6 +403,9 @@ func pacingOverrides(args []string) ([]string, error) {
 // withOverrides applies the pacing flags given next to -resume over the
 // replayed arguments: placed after them, they win, and the next state file
 // records them. They go before a "--", after which they would be positional.
+//
+// An -attempts override replaces a deprecated -retries of the stopped run:
+// left in, the two together would be refused as a usage error (#513).
 func withOverrides(args, overrides []string) []string {
 	if len(overrides) == 0 {
 		return args
@@ -409,7 +414,34 @@ func withOverrides(args, overrides []string) []string {
 	if i < 0 {
 		i = len(args)
 	}
-	return slices.Concat(args[:i:i], overrides, args[i:])
+	flags := args[:i:i]
+	if slices.ContainsFunc(overrides, func(o string) bool { return isFlag(o, "attempts") }) {
+		flags = withoutFlag(flags, "retries")
+	}
+	return slices.Concat(flags, overrides, args[i:])
+}
+
+// isFlag reports whether arg sets the flag name: -name, --name, or either
+// with =value.
+func isFlag(arg, name string) bool {
+	arg, _, _ = strings.Cut(arg, "=")
+	return arg == "-"+name || arg == "--"+name
+}
+
+// withoutFlag returns args without the value flag name, in either form:
+// "-name value" or "-name=value".
+func withoutFlag(args []string, name string) []string {
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if isFlag(args[i], name) {
+			if !strings.Contains(args[i], "=") {
+				i++ // its value is the next argument
+			}
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return out
 }
 
 // fileDigest returns the sha256 of a file, or "" for none or stdin.

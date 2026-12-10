@@ -64,7 +64,7 @@ type session struct {
 	anyDone       bool
 	anyFailed     bool
 	fileErr       bool // a file write error was reported
-	keepBaseline  bool // an -o file is also the -diff file and a resume needs it unchanged
+	keepBaseline  bool // an -o file is also the -diff, -seeds or -hosts file and a resume needs it unchanged
 	started       time.Time
 	signalCode    atomic.Int32 // 128+signum once a signal arrives
 }
@@ -124,7 +124,7 @@ func runWith(a runArgs) (code int) {
 		// failure already reported by Finish is not printed twice.
 		defer func() {
 			for _, rf := range s.files {
-				keep := s.keepBaseline && samePath(rf.path, s.f.diff)
+				keep := s.keepBaseline && s.resumeInput(rf.path) != ""
 				if err := rf.file.Close(s.anyDone && !keep); err != nil {
 					if !rf.reported {
 						s.out.Error("writing output file: %v", err)
@@ -1125,6 +1125,18 @@ func samePath(a, b string) bool {
 	return absA == absB
 }
 
+// resumeInput names the flag whose input file is also the -o file at path,
+// "" for none: -diff, -seeds or -hosts. A resumed run needs such a file as
+// the stopped run read it.
+func (s *session) resumeInput(path string) string {
+	for _, in := range []struct{ flag, path string }{{"-diff", s.f.diff}, {"-seeds", s.f.seedsFile}, {"-hosts", s.f.hostsFile}} {
+		if in.path != "" && in.path != "-" && samePath(path, in.path) {
+			return in.flag
+		}
+	}
+	return ""
+}
+
 // finish saves or removes the resume state, writes the run-quality report
 // and the -stats and -sarif files, closes the structured output and returns
 // the exit code. The deferred -o file close in runWith runs after it.
@@ -1135,10 +1147,21 @@ func (s *session) finish(ctx context.Context) int {
 	if s.signalCode.Load() != 0 || s.stoppedEarly() {
 		// With -diff and -o on one file, the partial results must not replace
 		// the baseline the resumed run compares against; the saved state holds
-		// them, and the resumed run writes them to the -o file (#297).
-		if saveResumeState(s) && f.diff != "" && slices.ContainsFunc(s.files, func(rf resultFile) bool { return samePath(rf.path, f.diff) }) {
-			s.keepBaseline = true
-			out.Info("Leaving %s unchanged: it is the -diff baseline for the resumed run, which writes the full results", f.diff)
+		// them, and the resumed run writes them to the -o file (#297). The
+		// same goes for an -o file that is also the -seeds or -hosts file: the
+		// resumed run checks that it has not changed (#513).
+		if saveResumeState(s) {
+			for _, rf := range s.files {
+				switch flag := s.resumeInput(rf.path); flag {
+				case "":
+				case "-diff":
+					s.keepBaseline = true
+					out.Info("Leaving %s unchanged: it is the -diff baseline for the resumed run, which writes the full results", f.diff)
+				default:
+					s.keepBaseline = true
+					out.Info("Leaving %s unchanged: it is the %s file of the resumed run, which writes the full results", rf.path, flag)
+				}
+			}
 		}
 	} else if s.resume != nil && !s.anyFailed {
 		// The resumed run finished: its state file is spent (#109).

@@ -454,3 +454,68 @@ func TestE2EPermutePassTimeoutListedInconclusive(t *testing.T) {
 		t.Errorf("-inconclusive lacks the permutation candidate %s that timed out:\n%s", name, data)
 	}
 }
+
+// TestE2EResumeWithSeedsOnTheOutputFile covers #513: a stopped run whose
+// -o file is also its -seeds file leaves that file as it read it, so the
+// resumed run's input check passes, and the resumed run writes the results.
+func TestE2EResumeWithSeedsOnTheOutputFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state.json")
+	results := filepath.Join(dir, "r.txt")
+	const seeds = "seed.example.com\n"
+	if err := os.WriteFile(results, []byte(seeds), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wl := writeFile(t, "wl.txt", hostWords(120))
+	// -rate 50 with 120 words needs about 2.4 s; the budget is 400 ms.
+	code, out := runCLIMerged(t, "-simulate", "-seed", "3", "-hit-rate", "100", "-progress=false", "-t", "2", "-rate", "50", "-max-duration", "400ms",
+		"-state", state, "-w", wl, "-o", results, "-seeds", results, "example.com")
+	if _, err := os.Stat(state); err != nil {
+		t.Fatalf("the stopped run (exit %d) saved no state: %v\n%s", code, err, out)
+	}
+	if !strings.Contains(out, "it is the -seeds file of the resumed run") {
+		t.Errorf("the stopped run does not say it left the -seeds file unchanged:\n%s", out)
+	}
+	if got, _ := os.ReadFile(results); string(got) != seeds {
+		t.Fatalf("the -seeds file was replaced by the partial results: %q", got)
+	}
+	code, out = runCLIMerged(t, "-resume", state, "-rate", "0", "-max-duration", "1h")
+	if code != exitOK {
+		t.Fatalf("resume: exit %d\n%s", code, out)
+	}
+	if got, _ := os.ReadFile(results); !strings.Contains(string(got), "host119.example.com") || !strings.Contains(string(got), "host0.example.com") {
+		t.Errorf("the resumed run did not write the full results to the -o file: %q", got)
+	}
+}
+
+// TestWithOverridesReplacesRetries covers #513: an -attempts given next to
+// -resume replaces the stopped run's deprecated -retries, in either form,
+// instead of joining it and failing as a usage error.
+func TestWithOverridesReplacesRetries(t *testing.T) {
+	for _, tc := range []struct{ args, overrides, want []string }{
+		{[]string{"-retries", "3", "-w", "x", "example.com"}, []string{"-attempts=1"}, []string{"-w", "x", "example.com", "-attempts=1"}},
+		{[]string{"--retries=3", "example.com", "--", "-retries"}, []string{"-attempts=2"}, []string{"example.com", "-attempts=2", "--", "-retries"}},
+		{[]string{"-retries", "3", "example.com"}, []string{"-rate=5"}, []string{"-retries", "3", "example.com", "-rate=5"}},
+	} {
+		if got := withOverrides(tc.args, tc.overrides); !slices.Equal(got, tc.want) {
+			t.Errorf("withOverrides(%q, %q) = %q, want %q", tc.args, tc.overrides, got, tc.want)
+		}
+	}
+}
+
+// TestE2EResumeAttemptsAfterRetries is the same end to end: a run started
+// with -retries is resumed with -attempts.
+func TestE2EResumeAttemptsAfterRetries(t *testing.T) {
+	t.Parallel()
+	state := filepath.Join(t.TempDir(), "state.json")
+	wl := writeFile(t, "wl.txt", hostWords(120))
+	code, out := runCLIMerged(t, "-simulate", "-seed", "3", "-progress=false", "-t", "2", "-rate", "50", "-max-duration", "400ms",
+		"-retries", "3", "-state", state, "-w", wl, "example.com")
+	if _, err := os.Stat(state); err != nil {
+		t.Fatalf("the stopped run (exit %d) saved no state: %v\n%s", code, err, out)
+	}
+	if code, out := runCLIMerged(t, "-resume", state, "-attempts", "1", "-rate", "0", "-max-duration", "1h"); code != exitOK {
+		t.Fatalf("resume with -attempts: exit %d\n%s", code, out)
+	}
+}

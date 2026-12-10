@@ -48,7 +48,7 @@ func (l Lookup) LookupPTR(ctx context.Context, addr string) ([]string, error) {
 	b := &wireBudget{prepaid: 1}
 	lookupCtx, cancel := context.WithTimeout(context.WithValue(ctx, budgetKey{}, b), l.Timeout)
 	defer cancel()
-	names, err := l.Resolver.LookupAddr(lookupCtx, addr)
+	names, err := lookupPTRNames(lookupCtx, l.Resolver, addr)
 	if err != nil && len(names) == 0 {
 		return nil, b.fixErr(err)
 	}

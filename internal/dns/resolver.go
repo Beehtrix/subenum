@@ -488,19 +488,7 @@ func worse(cur, next error) error {
 func lookupType(ctx context.Context, resolver *net.Resolver, name, domain, t string) ([]Record, error) {
 	switch t {
 	case "A", "AAAA":
-		network := "ip4"
-		if t == "AAAA" {
-			network = "ip6"
-		}
-		ips, err := resolver.LookupIP(ctx, network, name)
-		if err != nil {
-			return nil, err
-		}
-		recs := make([]Record, 0, len(ips))
-		for _, ip := range ips {
-			recs = append(recs, Record{Type: t, Value: ip.String()})
-		}
-		return recs, nil
+		return lookupAddrs(ctx, resolver, name, t)
 	case "CNAME":
 		cname, err := lookupCNAME(ctx, resolver, name)
 		if err != nil {

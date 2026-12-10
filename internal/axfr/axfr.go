@@ -159,7 +159,8 @@ func NameServers(ctx context.Context, resolver *net.Resolver, target string, o O
 			break
 		}
 		lookupCtx, cancel := context.WithTimeout(ctx, o.Timeout)
-		addrs, err := resolver.LookupHost(lookupCtx, host+".")
+		// Not net.Resolver.LookupHost, which reads the hosts file (#534).
+		addrs, err := dns.HostAddrs(lookupCtx, resolver, host)
 		cancel()
 		queries += 2 // A and AAAA
 		if err != nil {

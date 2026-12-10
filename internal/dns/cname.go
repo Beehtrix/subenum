@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -291,4 +292,117 @@ func dnsErrorFor(ctx context.Context, name string, err error) error {
 		return &net.DNSError{Err: "i/o timeout", Name: name, IsTimeout: true, IsTemporary: true}
 	}
 	return &net.DNSError{Err: err.Error(), Name: name, UnwrapErr: err}
+}
+
+// lookupAddrs asks resolver for name's A or AAAA records (t) with the
+// package's own exchange, one query, and returns the addresses in the
+// answer. Go's host lookups read the machine's hosts file first and send
+// nothing for a name listed there, so a scan would report such a name as
+// found whatever the chosen resolver says (#534). A resolver without a Dial
+// hook (the system's) is asked through Go as before.
+func lookupAddrs(ctx context.Context, resolver *net.Resolver, name, t string) ([]Record, error) {
+	if resolver == nil || resolver.Dial == nil {
+		network := "ip4"
+		if t == "AAAA" {
+			network = "ip6"
+		}
+		ips, err := resolver.LookupIP(ctx, network, name)
+		if err != nil {
+			return nil, err
+		}
+		recs := make([]Record, 0, len(ips))
+		for _, ip := range ips {
+			recs = append(recs, Record{Type: t, Value: ip.String()})
+		}
+		return recs, nil
+	}
+	notFound := &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+	qname, err := dnsmessage.NewName(name)
+	if err != nil || !validLabels(name) {
+		return nil, notFound
+	}
+	qtype := dnsmessage.TypeA
+	if t == "AAAA" {
+		qtype = dnsmessage.TypeAAAA
+	}
+	msg, err := rawLookup(ctx, resolver, name, qname, qtype)
+	if err != nil {
+		return nil, err
+	}
+	// Every address in the answer, as Go's resolver takes them: the name's
+	// own, or those at the end of its alias chain.
+	var recs []Record
+	for _, rr := range msg.Answers {
+		switch b := rr.Body.(type) {
+		case *dnsmessage.AResource:
+			if qtype == dnsmessage.TypeA {
+				recs = append(recs, Record{Type: t, Value: net.IP(b.A[:]).String()})
+			}
+		case *dnsmessage.AAAAResource:
+			if qtype == dnsmessage.TypeAAAA {
+				recs = append(recs, Record{Type: t, Value: net.IP(b.AAAA[:]).String()})
+			}
+		}
+	}
+	if len(recs) == 0 {
+		return nil, notFound // NODATA, as Go reports it
+	}
+	return recs, nil
+}
+
+// HostAddrs returns host's addresses, IPv4 first, from one A and one AAAA
+// query to resolver, sent at the same time. Like every lookup of a scan it
+// does not read the machine's hosts file (#534). The error is the A
+// query's when neither gave an address.
+func HostAddrs(ctx context.Context, resolver *net.Resolver, host string) ([]string, error) {
+	name := fqdn(host)
+	var v4, v6 []Record
+	var err4, err6 error
+	var wg sync.WaitGroup
+	wg.Go(func() { v4, err4 = lookupAddrs(ctx, resolver, name, "A") })
+	wg.Go(func() { v6, err6 = lookupAddrs(ctx, resolver, name, "AAAA") })
+	wg.Wait()
+	addrs := make([]string, 0, len(v4)+len(v6))
+	for _, r := range append(v4, v6...) {
+		addrs = append(addrs, r.Value)
+	}
+	if len(addrs) == 0 {
+		if err4 != nil {
+			return nil, err4
+		}
+		return nil, err6
+	}
+	return addrs, nil
+}
+
+// lookupPTRNames asks resolver for the PTR records of addr with the
+// package's own exchange, for the reason lookupAddrs gives: Go's reverse
+// lookup answers from the hosts file too. Names that are not host names are
+// left out.
+func lookupPTRNames(ctx context.Context, resolver *net.Resolver, addr string) ([]string, error) {
+	if resolver == nil || resolver.Dial == nil {
+		return resolver.LookupAddr(ctx, addr)
+	}
+	rev, err := ReverseName(addr)
+	if err != nil {
+		return nil, err
+	}
+	qname, err := dnsmessage.NewName(rev + ".")
+	if err != nil {
+		return nil, err
+	}
+	msg, err := rawLookup(ctx, resolver, rev, qname, dnsmessage.TypePTR)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, rr := range msg.Answers {
+		if p, ok := rr.Body.(*dnsmessage.PTRResource); ok && validTarget(p.PTR.String()) {
+			names = append(names, p.PTR.String())
+		}
+	}
+	if len(names) == 0 {
+		return nil, &net.DNSError{Err: "no such host", Name: rev, IsNotFound: true}
+	}
+	return names, nil
 }

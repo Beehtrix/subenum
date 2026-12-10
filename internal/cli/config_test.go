@@ -142,6 +142,9 @@ func TestDefaultsErrors(t *testing.T) {
 		"bad value":   `{"t": "many"}`,
 		"mode flag":   `{"tui": true}`,
 		"not json":    `dns-server = "1.1.1.1"`,
+		// #539: what follows the first value was dropped without a word.
+		"two objects":   `{"rate": 20} {"t": 50}`,
+		"trailing text": `{"rate": 20} rate=30`,
 	} {
 		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "_")+".json")
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -160,6 +163,28 @@ func TestDefaultsErrors(t *testing.T) {
 	}}
 	if _, _, _, err := parseFlagsWith(nil, d.apply, nil); err == nil || !strings.Contains(err.Error(), "SUBENUM_RATE") {
 		t.Errorf("bad env value: err = %v", err)
+	}
+	// #539: a mode flag's variable is refused, not ignored; a variable named
+	// like -version, which a workflow may use for itself, is left alone.
+	for _, name := range []string{"SUBENUM_DRY_RUN", "SUBENUM_TUI", "SUBENUM_RESUME", "SUBENUM_PRINT_CONFIG"} {
+		d := &defaultsLoader{getenv: func(k string) string {
+			if k == name {
+				return "true"
+			}
+			return ""
+		}}
+		if _, _, _, err := parseFlagsWith(nil, d.apply, nil); err == nil || !strings.Contains(err.Error(), name+" is set") {
+			t.Errorf("%s: err = %v, want it refused", name, err)
+		}
+	}
+	d = &defaultsLoader{getenv: func(k string) string {
+		if k == "SUBENUM_VERSION" {
+			return "0.14.0"
+		}
+		return ""
+	}}
+	if _, _, _, err := parseFlagsWith(nil, d.apply, nil); err != nil {
+		t.Errorf("SUBENUM_VERSION set: err = %v, want it ignored", err)
 	}
 }
 

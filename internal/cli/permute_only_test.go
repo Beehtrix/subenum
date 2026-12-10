@@ -79,7 +79,7 @@ func TestPermuteOnlyFlagChecks(t *testing.T) {
 		{"-w", []string{"-permute-only", "-seeds", seeds, "-w", wl}, "cannot be used with -w"},
 		{"-hosts", []string{"-permute-only", "-seeds", seeds, "-hosts", wl}, "cannot be used with -hosts"},
 		{"-recursive", []string{"-permute-only", "-seeds", seeds, "-recursive"}, "cannot be used with -recursive"},
-		{"-recursive-w", []string{"-permute-only", "-seeds", seeds, "-recursive", "-recursive-w", wl}, "cannot be used with -recursive"},
+		{"-recursive-w", []string{"-permute-only", "-seeds", seeds, "-recursive", "-depth", "2", "-recursive-w", wl}, "cannot be used with -recursive"},
 		{"-ct", []string{"-permute-only", "-seeds", seeds, "-ct"}, "cannot be used with -ct"},
 		{"-srv", []string{"-permute-only", "-seeds", seeds, "-srv", "-type", "SRV"}, "cannot be used with -srv"},
 	} {

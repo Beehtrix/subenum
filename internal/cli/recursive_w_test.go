@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -64,6 +65,8 @@ func TestRecursiveWordlistFlagChecks(t *testing.T) {
 		want string
 	}{
 		{"no -recursive", []string{"-simulate", "-w", wl, "-recursive-w", wl, "example.com"}, "-recursive-w needs -recursive"},
+		// #539: at the default -depth 1 the file would never be read.
+		{"depth 1", []string{"-simulate", "-w", wl, "-recursive", "-recursive-w", wl + ".missing", "example.com"}, "-recursive-w needs -depth 2 or more"},
 		{"stdin twice", []string{"-simulate", "-recursive", "-depth", "2", "-w", "-", "-recursive-w", "-", "example.com"}, "standard input"},
 		{"no valid entries", []string{"-simulate", "-recursive", "-depth", "2", "-w", wl, "-recursive-w", bad, "example.com"}, "has no valid entries"},
 		{"missing file", []string{"-simulate", "-recursive", "-depth", "2", "-w", wl, "-recursive-w", wl + ".missing", "example.com"}, "reading -recursive-w file"},
@@ -105,5 +108,56 @@ func TestE2EResumeRefusesChangedRecursiveWordlist(t *testing.T) {
 	path := writeState(t, resumeState{Args: args, Inputs: digests, Targets: []resumeTarget{{Domain: "example.com"}}})
 	if code, out := runCLIMerged(t, "-resume", path); code != exitFailure || !strings.Contains(out, deep+" changed since the stopped run") {
 		t.Errorf("exit %d, want a refusal naming %s\n%s", code, deep, out)
+	}
+}
+
+// TestOutputOnAnInputFileIsRefused covers #539: an output that names a file
+// the run reads would replace it with the results when the run ends, so it
+// is refused before the scan. -seeds, -hosts and -diff stay allowed.
+func TestOutputOnAnInputFileIsRefused(t *testing.T) {
+	t.Parallel()
+	const words = "www\n"
+	for _, tc := range []struct {
+		name string
+		args func(file string) []string
+	}{
+		{"-w", func(f string) []string { return []string{"-w", f, "-o", f, "example.com"} }},
+		{"-dL", func(f string) []string { return []string{"-dL", f, "-o", f} }},
+		{"-exclude-file", func(f string) []string { return []string{"-exclude-file", f, "-stats", f, "example.com"} }},
+		{"-recursive-w", func(f string) []string {
+			return []string{"-recursive", "-depth", "2", "-recursive-w", f, "-o", f, "example.com"}
+		}},
+		{"-permute-w", func(f string) []string { return []string{"-permute", "-permute-w", f, "-o", f, "example.com"} }},
+		{"-r", func(f string) []string { return []string{"-r", f, "-o", f, "example.com"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file := writeFile(t, "input.txt", words)
+			code, out := runCLIMerged(t, append([]string{"-simulate", "-seed", "1"}, tc.args(file)...)...)
+			if code != exitUsage || !strings.Contains(out, "name the same file") || !strings.Contains(out, tc.name+" ") {
+				t.Errorf("exit %d, want a usage error naming %s and the shared file\n%s", code, tc.name, out)
+			}
+			if got, _ := os.ReadFile(file); string(got) != words {
+				t.Errorf("the input file was changed: %q", got)
+			}
+		})
+	}
+	// The results written back over the seeds are a workflow.
+	seeds := writeFile(t, "seeds.txt", "api.example.com\n")
+	if code, out := runCLIMerged(t, "-simulate", "-seed", "1", "-w", writeFile(t, "wl.txt", words), "-seeds", seeds, "-o", seeds, "example.com"); code != exitOK {
+		t.Errorf("-o on the -seeds file: exit %d\n%s", code, out)
+	}
+}
+
+// TestRecursiveAtDepthOneSaysSo covers #539: -recursive at the default
+// -depth 1 scans nothing under the names found, and says so.
+func TestRecursiveAtDepthOneSaysSo(t *testing.T) {
+	t.Parallel()
+	wl := writeFile(t, "wl.txt", "www\n")
+	if code, out := runCLIMerged(t, "-simulate", "-seed", "1", "-w", wl, "-recursive", "example.com"); code != exitOK || !strings.Contains(out, "-recursive does nothing at -depth 1") {
+		t.Errorf("exit %d, want the note about -depth\n%s", code, out)
+	}
+	if _, out := runCLIMerged(t, "-simulate", "-seed", "1", "-w", wl, "-recursive", "-depth", "2", "example.com"); strings.Contains(out, "-recursive does nothing") {
+		t.Errorf("the note is printed at -depth 2:\n%s", out)
 	}
 }

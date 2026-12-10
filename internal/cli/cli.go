@@ -353,6 +353,15 @@ func validateArgs(f cliFlags, positionals []string, fs *flag.FlagSet, out *outpu
 		out.Error("-recursive-w needs -recursive: it names the labels tried under each name found")
 		return false
 	}
+	// At -depth 1 nothing is tried under a name found, so the file would
+	// never be read, not even to say that it is missing (#539).
+	if len(f.deepWords.paths) > 0 && !f.deepWords.replace && f.depth < 2 {
+		out.Error("-recursive-w needs -depth 2 or more: at -depth %d nothing is tried under the names found", f.depth)
+		return false
+	}
+	if f.recursive && f.depth < 2 {
+		out.Info("Note: -recursive does nothing at -depth %d; give -depth 2 or more to scan under the names found", f.depth)
+	}
 	if n := countStdin(f.permuteWords.paths); n > 1 {
 		out.Error("-permute-w - is given %d times; standard input can only be read once", n)
 		return false
@@ -815,6 +824,31 @@ func checkOutputFiles(f cliFlags, outputs []outputTarget) error {
 			}
 		}
 		files = append(files, n)
+	}
+	// An output on a file the run reads is replaced by the results when the
+	// run ends, the input lost (#539). -seeds, -hosts and -diff are left
+	// out: writing the results back over them is a workflow (#297, #513).
+	inputs := []named{{"-dL", f.domainList}, {"-exclude-file", f.excludeFile}}
+	if _, inline := inlineResolvers(f.resolvers); !inline {
+		inputs = append(inputs, named{"-r", f.resolvers})
+	}
+	for _, w := range []struct {
+		flag  string
+		paths []string
+	}{{"-w", f.wordlists.paths}, {"-recursive-w", f.deepWords.paths}, {"-permute-w", f.permuteWords.paths}} {
+		for _, p := range w.paths {
+			inputs = append(inputs, named{w.flag, p})
+		}
+	}
+	for _, in := range inputs {
+		if in.path == "" || in.path == wordlist.Stdin {
+			continue
+		}
+		for _, out := range files {
+			if out.flag != "-diff" && samePath(out.path, in.path) {
+				return fmt.Errorf("%s %s and %s %s name the same file; the results would replace the input, so give the output its own file", out.flag, out.path, in.flag, in.path)
+			}
+		}
 	}
 	return nil
 }

@@ -38,6 +38,10 @@ const (
 // select a mode or an action rather than a setting.
 var noDefaultFlags = map[string]bool{"tui": true, "version": true, "print-config": true, "dry-run": true, "resume": true, "h": true, "help": true}
 
+// envOnlyRefused are the noDefaultFlags whose SUBENUM_* variable is an
+// error rather than ignored: each changes what a run does.
+var envOnlyRefused = map[string]bool{"tui": true, "print-config": true, "dry-run": true, "resume": true}
+
 // listFlags take comma-separated values, so the config file may also give
 // them as a JSON array of strings.
 var listFlags = map[string]bool{"exclude": true, "type": true, "sources": true}
@@ -163,6 +167,12 @@ func (d *defaultsLoader) apply(fs *flag.FlagSet) error {
 				errs = append(errs, fmt.Errorf("%w: %s: %w", errConfig, d.path, err))
 				break
 			}
+			// A decoder stops after one value: a second object, or text
+			// after the closing brace, would be dropped without a word (#539).
+			if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+				errs = append(errs, fmt.Errorf("%w: %s: unexpected data after the settings object", errConfig, d.path))
+				break
+			}
 			names := make([]string, 0, len(cfg))
 			for name := range cfg {
 				names = append(names, name)
@@ -192,6 +202,12 @@ func (d *defaultsLoader) apply(fs *flag.FlagSet) error {
 
 	fs.VisitAll(func(fl *flag.Flag) {
 		if noDefaultFlags[fl.Name] {
+			// Ignoring SUBENUM_DRY_RUN would run the scan it was set to
+			// prevent (#539). -version and -help are left alone: a workflow
+			// may well have a SUBENUM_VERSION of its own.
+			if envOnlyRefused[fl.Name] && d.getenv(envName(fl.Name)) != "" {
+				errs = append(errs, fmt.Errorf("%w: %s is set, but -%s is command-line only; give it on the command line", errConfig, envName(fl.Name), fl.Name))
+			}
 			return
 		}
 		if v := d.getenv(envName(fl.Name)); v != "" && set(fl.Name, splitRepeat(fl.Name, v), envName(fl.Name)) {

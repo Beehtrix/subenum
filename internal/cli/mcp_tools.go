@@ -495,24 +495,15 @@ func nextOffset(cfg subenum.Config, stats subenum.Stats, offset int) int {
 	if stats.Skipped == 0 || cfg.MaxQueries == 0 || stats.Total() != int64(cfg.MaxQueries) {
 		return 0
 	}
-	// Candidates are admitted in order, the words before anything else, so
-	// the names tested are the first MaxQueries the exclusions let through.
-	if len(cfg.Exclude) == 0 {
-		if cfg.MaxQueries < len(cfg.Words) {
-			return offset + cfg.MaxQueries
-		}
-		return 0
-	}
-	tested := 0
+	// The scan says how far it got through the words (#503): counting
+	// max_queries words from the start would pass over the ones that
+	// follow_records targets, tested ahead of the words, took the budget
+	// from. Words the exclusions rule out are not worth a call of their own.
 	excluded := scan.Excluder(cfg.Exclude)
-	for i, word := range cfg.Words {
-		if excluded(word + "." + cfg.Domain) {
-			continue
-		}
-		if tested == cfg.MaxQueries {
+	for i := max(int(stats.WordsDone), 0); i < len(cfg.Words); i++ {
+		if !excluded(cfg.Words[i] + "." + cfg.Domain) {
 			return offset + i
 		}
-		tested++
 	}
 	return 0
 }

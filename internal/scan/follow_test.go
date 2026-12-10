@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -124,6 +125,57 @@ func TestRunFollowRecords(t *testing.T) {
 	}
 	if got := run(false); !maps.Equal(got, map[string]bool{"app.example.com": true}) {
 		t.Errorf("without FollowRecords found %v", got)
+	}
+}
+
+// TestFollowedNamesLeaveRootDoneBehind covers #503: followed targets are
+// tested out of the same MaxQueries as the entries, so when the budget
+// stops the scan, RootDone, where a scan of the rest starts, is short of
+// MaxQueries by the followed names tested.
+func TestFollowedNamesLeaveRootDoneBehind(t *testing.T) {
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch q.Name {
+		case "example.com":
+			return dnstest.Reply{}
+		case "app.example.com":
+			return dnstest.Reply{CNAME: "lb-7.int.example.com", A: []string{"192.0.2.7"}}
+		case "lb-7.int.example.com":
+			return dnstest.Reply{A: []string{"192.0.2.7"}}
+		}
+		return dnstest.NXDomain
+	})
+	// More entries and a larger budget than the chunks the worker takes
+	// ahead, so app's target is queued while entries are still admitted.
+	const budget = 200
+	entries := []string{"app"}
+	for i := range 399 {
+		entries = append(entries, fmt.Sprintf("n%d", i))
+	}
+	cfg := Config{
+		Domain: "example.com", Entries: entries,
+		Concurrency: 1, Timeout: time.Second, Attempts: 1, Types: []string{"A", "CNAME"},
+		FollowRecords: true, MaxQueries: budget,
+		Resolver: dns.NewResolver(time.Second, srv.Addr), DNSServer: srv.Addr,
+	}
+	events := make(chan Event, 64)
+	go Run(context.Background(), cfg, events)
+	var followed int64
+	var final Stats
+	for ev := range events {
+		switch ev.Kind {
+		case EventResult:
+			if ev.Followed {
+				followed++
+			}
+		case EventDone:
+			final = ev.Stats
+		}
+	}
+	if followed != 1 {
+		t.Fatalf("%d followed names tested, want lb-7.int.example.com (stats %+v)", followed, final)
+	}
+	if final.RootDone != budget-followed {
+		t.Errorf("RootDone %d, want %d: %d queries less the followed name", final.RootDone, budget-followed, budget)
 	}
 }
 

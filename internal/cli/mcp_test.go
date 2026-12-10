@@ -259,6 +259,57 @@ func TestE2EMCPScanOffset(t *testing.T) {
 	}
 }
 
+// TestE2EMCPNextOffsetWithFollowRecords covers #503: a follow_records
+// target is tested ahead of the words and out of the same max_queries, so
+// next_offset must come from how far the scan got through the words.
+// Following it reaches every word, including the one a count of max_queries
+// from the start would pass over. TestFollowedNamesLeaveRootDoneBehind
+// (internal/scan) pins the count itself.
+func TestE2EMCPNextOffsetWithFollowRecords(t *testing.T) {
+	t.Parallel()
+	// shop is an alias for www, which no word names; mail is the last word
+	// a call of 200 queries reaches when www took none of them. The list
+	// and the budget are larger than what the scan admits ahead, so www is
+	// queued while words are still being admitted.
+	const perCall = 200
+	words := []string{"shop"}
+	for i := range perCall - 2 {
+		words = append(words, fmt.Sprintf("none%d", i))
+	}
+	words = append(words, "mail", "vpn", "jenkins")
+	for i := range perCall {
+		words = append(words, fmt.Sprintf("more%d", i))
+	}
+	list, err := json.Marshal(words)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for offset, calls := 0, 0; ; calls++ {
+		if calls > len(words) {
+			t.Fatalf("next_offset did not reach the end of the list after %d calls", calls)
+		}
+		_, replies := runMCPSession(t, []string{"-max-queries", "1000"}, mcpCall{"lab_scan",
+			fmt.Sprintf(`{"scenario": "lab1-first-scan", "words": %s, "types": ["A", "CNAME"], "follow_records": true, "max_queries": %d, "offset": %d}`, list, perCall, offset)})
+		r := mcpReportOf(t, replies[0])
+		found = append(found, reportNames(r)...)
+		if r.NextOffset == 0 {
+			break
+		}
+		if r.NextOffset <= offset {
+			t.Fatalf("offset %d: next_offset %d does not move on", offset, r.NextOffset)
+		}
+		offset = r.NextOffset
+	}
+	// www is found only when it was queued before the budget was admitted,
+	// which depends on timing; the words must all be reached either way.
+	for _, want := range []string{"jenkins", "mail", "shop", "vpn"} {
+		if !slices.Contains(found, want) {
+			t.Errorf("following next_offset with follow_records: found %v, which lacks %s", found, want)
+		}
+	}
+}
+
 // TestE2EMCPScanOffsetLive checks offset on the scan tool, whose default is
 // the bundled list and whose cap is the operator's (#313).
 func TestE2EMCPScanOffsetLive(t *testing.T) {
@@ -310,13 +361,16 @@ func TestMCPNextOffset(t *testing.T) {
 		stats   subenum.Stats
 		want    int
 	}{
-		{name: "capped", stats: subenum.Stats{NXDomain: 2, Skipped: 2}, want: 12},
-		{name: "nothing skipped", stats: subenum.Stats{NXDomain: 2}},
-		{name: "stopped by the time budget", stats: subenum.Stats{NXDomain: 1, Skipped: 3, Expired: true}},
-		{name: "admitted names left untested", stats: subenum.Stats{NXDomain: 1, Skipped: 3}},
-		{name: "words all tested, a source's names skipped", words: []string{"a", "b"}, stats: subenum.Stats{NXDomain: 2, Skipped: 5}},
-		{name: "exclusions passed over", exclude: []string{"b.lab.example"}, stats: subenum.Stats{NXDomain: 2, Skipped: 1, Excluded: 1}, want: 13},
-		{name: "only excluded words left", exclude: []string{"c.lab.example", "*.d.lab.example", "d.lab.example"}, stats: subenum.Stats{NXDomain: 2, Skipped: 5, Excluded: 2}},
+		{name: "capped", stats: subenum.Stats{NXDomain: 2, Skipped: 2, WordsDone: 2}, want: 12},
+		{name: "nothing skipped", stats: subenum.Stats{NXDomain: 2, WordsDone: 4}},
+		{name: "stopped by the time budget", stats: subenum.Stats{NXDomain: 1, Skipped: 3, Expired: true, WordsDone: 1}},
+		{name: "admitted names left untested", stats: subenum.Stats{NXDomain: 1, Skipped: 3, WordsDone: 1}},
+		{name: "words all tested, a source's names skipped", words: []string{"a", "b"}, stats: subenum.Stats{NXDomain: 2, Skipped: 5, WordsDone: 2}},
+		{name: "exclusions passed over", exclude: []string{"b.lab.example"}, stats: subenum.Stats{NXDomain: 2, Skipped: 1, Excluded: 1, WordsDone: 3}, want: 13},
+		{name: "only excluded words left", exclude: []string{"c.lab.example", "*.d.lab.example", "d.lab.example"}, stats: subenum.Stats{NXDomain: 2, Skipped: 5, Excluded: 2, WordsDone: 2}},
+		// #503: a follow_records target took one of the two queries, so only
+		// the first word was tested.
+		{name: "a followed name used the budget", stats: subenum.Stats{Found: 1, NXDomain: 1, Skipped: 3, WordsDone: 1}, want: 11},
 	} {
 		c := cfg
 		if tc.words != nil {

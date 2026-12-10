@@ -306,6 +306,14 @@ type Stats struct {
 	ParentChecks  int64
 	ParentQueries int64
 
+	// WordsDone is how far the scan got through its candidates in order,
+	// Words first and then the names the Sources added: every candidate
+	// before this index was tested or ruled out by Exclude. After a scan
+	// MaxQueries stopped, it is where a scan of the rest starts, whatever
+	// else used the budget (names FollowRecords added are tested ahead of
+	// the words).
+	WordsDone int64
+
 	// PTRAddresses counts the addresses Config.PTR looked up, and
 	// PTRCandidates the names their PTR records gave that were then tested
 	// (the outcome counters above include them). QueriesSent includes the
@@ -988,6 +996,7 @@ func engineStats(s Stats) scan.Stats {
 
 		ParentChecks:  s.ParentChecks,
 		ParentQueries: s.ParentQueries,
+		RootDone:      s.WordsDone,
 
 		PoolHits:    s.PoolHits,
 		Confirmed:   s.Confirmed,
@@ -1024,6 +1033,7 @@ func stats(s scan.Stats) Stats {
 
 		ParentChecks:  s.ParentChecks,
 		ParentQueries: s.ParentQueries,
+		WordsDone:     s.RootDone,
 
 		PoolHits:    s.PoolHits,
 		Confirmed:   s.Confirmed,

@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -74,7 +75,8 @@ func parseNSEC3Params(data []byte) (NSEC3Params, bool) {
 // zone, about a random name that does not exist, with the DNSSEC OK bit
 // set, and reports which denial-of-existence records come back. A zone
 // signed with plain NSEC can be walked to list every name. It sends one
-// query over UDP, and one more over TCP if the answer was truncated. For an
+// query over UDP, and one more over TCP if the answer was truncated; a query
+// counter on ctx (WithQueryCounter) counts both (#512). For an
 // NSEC3 zone it also returns the parameters of the first NSEC3 record, nil
 // when that record is malformed.
 func ProbeDenial(ctx context.Context, server, zone string, timeout time.Duration) (Denial, *NSEC3Params, error) {
@@ -88,11 +90,19 @@ func ProbeDenial(ctx context.Context, server, zone string, timeout time.Duration
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	sent, _ := ctx.Value(queryCounterKey{}).(*atomic.Int64)
+	count := func() {
+		if sent != nil {
+			sent.Add(1)
+		}
+	}
+	count()
 	resp, err := exchange(ctx, "udp", server, query)
 	if err != nil {
 		return "", nil, err
 	}
 	if truncated(resp) {
+		count()
 		if resp, err = exchange(ctx, "tcp", server, query); err != nil {
 			return "", nil, err
 		}

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	mrand "math/rand/v2"
 	"net"
@@ -70,6 +71,9 @@ type Reply struct {
 	// record (192.0.2.1) for each of these names, and the SOA again (#85).
 	// Nil answers AXFR like any unknown type; set RCode to refuse it.
 	Transfer []string
+	// A transfer sent as several messages: a part after the first has no
+	// opening SOA, and one before the last no closing SOA.
+	noLeadSOA, noTailSOA bool
 
 	// Denial adds a DNSSEC denial-of-existence record to a negative answer's
 	// authority section, after the SOA: "nsec" or "nsec3" (#234).
@@ -349,17 +353,24 @@ func (s *Server) serveTCP(ln net.Listener, h Handler) {
 				if _, err := io.ReadFull(c, q); err != nil {
 					return
 				}
-				resp := s.handle(q, true, h)
-				if resp == nil {
+				resps := s.handleAll(q, true, h)
+				if resps == nil {
 					// A dropped query: keep the connection open without
 					// answering, as an unresponsive server would, until the
 					// client gives up. Closing it would read as an error.
 					_, _ = io.Copy(io.Discard, c)
 					return
 				}
-				out := binary.BigEndian.AppendUint16(nil, uint16(len(resp))) //nolint:gosec // DNS messages are under 64 KiB
-				if _, err := c.Write(append(out, resp...)); err != nil {
-					return
+				for _, resp := range resps {
+					if len(resp) > math.MaxUint16 {
+						// Too large for the two-byte length prefix: a cut
+						// message would be worse than none (#512).
+						return
+					}
+					out := binary.BigEndian.AppendUint16(nil, uint16(len(resp))) //nolint:gosec // checked above
+					if _, err := c.Write(append(out, resp...)); err != nil {
+						return
+					}
 				}
 				s.streamQueries.Add(1)
 				if n := s.closeAfter.Load(); n > 0 && answered >= n {
@@ -457,6 +468,20 @@ func selfSignedCert() (tls.Certificate, *x509.CertPool, error) {
 
 // handle parses a query, asks h, and builds the response (nil means drop).
 func (s *Server) handle(msg []byte, tcp bool, h Handler) []byte {
+	if all := s.handleAll(msg, tcp, h); len(all) > 0 {
+		return all[0]
+	}
+	return nil
+}
+
+// transferChunk is how many names one message of a zone transfer carries:
+// 200 names of the greatest length still fit a message's 64 KiB.
+const transferChunk = 200
+
+// handleAll is handle for a stream, where a zone transfer larger than one
+// message goes out as several (RFC 5936), the SOA opening the first and
+// closing the last (#512). Every other answer is one message.
+func (s *Server) handleAll(msg []byte, tcp bool, h Handler) [][]byte {
 	var p dnsmessage.Parser
 	hdr, err := p.Start(msg)
 	if err != nil {
@@ -481,6 +506,20 @@ func (s *Server) handle(msg []byte, tcp bool, h Handler) []byte {
 	if r.Drop {
 		return nil
 	}
+	if tcp && q.Type == dnsmessage.TypeAXFR && r.RCode == dnsmessage.RCodeSuccess && len(r.Transfer) > transferChunk {
+		var out [][]byte
+		for i := 0; i < len(r.Transfer); i += transferChunk {
+			part := r
+			part.Transfer = r.Transfer[i:min(i+transferChunk, len(r.Transfer))]
+			part.noLeadSOA, part.noTailSOA = i > 0, i+transferChunk < len(r.Transfer)
+			resp, err := build(hdr, question, q, part)
+			if err != nil {
+				return nil
+			}
+			out = append(out, resp)
+		}
+		return out
+	}
 	resp, err := build(hdr, question, q, r)
 	if err != nil {
 		return nil
@@ -493,7 +532,7 @@ func (s *Server) handle(msg []byte, tcp bool, h Handler) []byte {
 			return nil
 		}
 	}
-	return resp
+	return [][]byte{resp}
 }
 
 // udpPayload returns the UDP answer size the query advertises in its EDNS
@@ -850,8 +889,9 @@ func ParseHTTPS(v string) (dnsmessage.HTTPSResource, error) {
 	return rec, nil
 }
 
-// addTransfer answers a zone transfer in one message: the zone's SOA, an A
-// record per name in r.Transfer, and the SOA again. Nil Transfer adds nothing.
+// addTransfer answers a zone transfer, or one message's part of it: the
+// zone's SOA, an A record per name in r.Transfer, and the SOA again. Nil
+// Transfer adds nothing.
 func addTransfer(b *dnsmessage.Builder, owner dnsmessage.Name, r Reply) (int, error) {
 	if r.Transfer == nil {
 		return 0, nil
@@ -862,10 +902,13 @@ func addTransfer(b *dnsmessage.Builder, owner dnsmessage.Name, r Reply) (int, er
 		return b.SOAResource(rrHeader(owner, dnsmessage.TypeSOA),
 			dnsmessage.SOAResource{NS: mname, MBox: rname, Serial: 1, Refresh: 3600, Retry: 600, Expire: 86400, MinTTL: 60})
 	}
-	if err := soa(); err != nil {
-		return 0, err
+	n := 0
+	if !r.noLeadSOA {
+		if err := soa(); err != nil {
+			return 0, err
+		}
+		n++
 	}
-	n := 1
 	for _, name := range r.Transfer {
 		host, err := dnsmessage.NewName(fqdn(name))
 		if err != nil {
@@ -875,6 +918,9 @@ func addTransfer(b *dnsmessage.Builder, owner dnsmessage.Name, r Reply) (int, er
 			return n, err
 		}
 		n++
+	}
+	if r.noTailSOA {
+		return n, nil
 	}
 	return n + 1, soa()
 }

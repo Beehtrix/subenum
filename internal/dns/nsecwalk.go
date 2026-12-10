@@ -70,7 +70,9 @@ type WalkResult struct {
 // Name of the NSEC record that proves the name absent, until it leads back to
 // the apex. A next name that does not sort after the name asked for (a loop
 // or a server that makes names up), or one outside the zone, ends the walk.
-// One query per name; a truncated answer is asked again over TCP.
+// One query per name; a truncated answer is asked again over TCP, and that
+// second query takes its own Limiter slot and counts toward MaxQueries and
+// Queries like any other (#512).
 func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res WalkResult) {
 	zone = lowerASCII(strings.TrimSuffix(zone, "."))
 	limit := o.MaxQueries
@@ -107,17 +109,33 @@ func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res Walk
 		}
 		var next string
 		var err error
+		// The TCP query after a truncated answer is a query like the first:
+		// paced, counted, and not sent past the limit.
+		overTCP := func() error {
+			if res.Queries >= int64(limit) {
+				return errWalkLimit
+			}
+			if werr := o.Limiter.Wait(ctx); werr != nil {
+				return werr
+			}
+			res.Queries++
+			return nil
+		}
 		for attempt := 1; ; attempt++ {
 			if werr := o.Limiter.Wait(ctx); werr != nil {
 				res.Stop = werr.Error()
 				return res
 			}
 			res.Queries++
-			next, err = walkStep(ctx, server, qname, o.Timeout)
+			next, err = walkStep(ctx, server, qname, o.Timeout, overTCP)
 			if err == nil || attempt >= max(o.Attempts, 1) || !retryable(ctx, err) ||
 				res.Queries >= int64(limit) || !o.Deadline.IsZero() && !time.Now().Before(o.Deadline) {
 				break
 			}
+		}
+		if errors.Is(err, errWalkLimit) {
+			res.Stop = fmt.Sprintf("it reached its limit of %d queries", limit)
+			return res
 		}
 		if err != nil {
 			res.Stop = err.Error()
@@ -146,6 +164,10 @@ func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res Walk
 		}
 	}
 }
+
+// errWalkLimit ends a step whose truncated answer would need a query past
+// the walk's limit.
+var errWalkLimit = errors.New("the walk reached its limit of queries")
 
 // retryable reports whether a walk step that failed with err is worth
 // sending again: a network failure or a step timeout, while the walk's own
@@ -182,8 +204,9 @@ func walkQueryName(owner, zone string, skip func(string) bool) string {
 }
 
 // walkStep asks server about qname and returns the Next Domain Name of the
-// NSEC record that covers it.
-func walkStep(ctx context.Context, server, qname string, timeout time.Duration) (string, error) {
+// NSEC record that covers it. overTCP is called before the second query a
+// truncated answer needs; its error ends the step without sending it.
+func walkStep(ctx context.Context, server, qname string, timeout time.Duration, overTCP func() error) (string, error) {
 	id := uint16(rand.UintN(1 << 16)) //nolint:gosec // a DNS message ID, not a secret
 	query, err := denialQuery(id, qname+".")
 	if err != nil {
@@ -196,6 +219,9 @@ func walkStep(ctx context.Context, server, qname string, timeout time.Duration) 
 		return "", err
 	}
 	if truncated(resp) {
+		if err := overTCP(); err != nil {
+			return "", err
+		}
 		if resp, err = exchange(ctx, "tcp", server, query); err != nil {
 			return "", err
 		}

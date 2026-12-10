@@ -80,3 +80,38 @@ func TestTakeoverHintRespectsExclude(t *testing.T) {
 		t.Error("the in-scope CNAME target was never looked up")
 	}
 }
+
+// TestFollowUpLookupsAfterTheDeadline covers #512: a name whose lookup was
+// sent before the -max-duration deadline and answered after it still gets
+// the lookup that settles its takeover hint, instead of that lookup being
+// refused a rate slot and the dangling CNAME losing its hint.
+func TestFollowUpLookupsAfterTheDeadline(t *testing.T) {
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch q.Name {
+		case "old.example.com":
+			return dnstest.Reply{CNAME: "gone.example.net", Delay: 600 * time.Millisecond}
+		case "example.com":
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	cfg := Config{
+		Domain: "example.com", Entries: []string{"old"}, Concurrency: 1,
+		Timeout: 3 * time.Second, Attempts: 1, Types: []string{"CNAME"},
+		// A rate puts the limiter, and with it the send deadline, on the
+		// lookups; the deadline passes while old's answer is on its way.
+		Rate: 100, Deadline: time.Now().Add(300 * time.Millisecond),
+		DNSServer: srv.Addr, Resolver: dns.NewResolver(3*time.Second, srv.Addr),
+	}
+	events := make(chan Event, 64)
+	go Run(context.Background(), cfg, events)
+	hint, found := "", false
+	for ev := range events {
+		if ev.Kind == EventResult && ev.Result.Subdomain == "old.example.com" {
+			hint, found = ev.Result.Takeover, true
+		}
+	}
+	if !found || hint != "dangling" {
+		t.Errorf("old.example.com: found %v, takeover hint %q; want it found with the hint dangling", found, hint)
+	}
+}

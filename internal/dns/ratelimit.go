@@ -84,6 +84,18 @@ func WithSendDeadline(ctx context.Context, t time.Time) context.Context {
 	return context.WithValue(ctx, sendDeadlineKey{}, t)
 }
 
+// WithoutSendDeadline returns ctx with no send deadline, for the lookups
+// that settle a name whose own lookup was sent before the deadline (the
+// takeover target's, the near-miss wildcard probes): without them the name
+// would be reported with a wrong hint, or as real when it is a wildcard's
+// (#512). They are a few per name in flight when the deadline passes.
+func WithoutSendDeadline(ctx context.Context) context.Context {
+	if sendDeadlineFrom(ctx).IsZero() {
+		return ctx
+	}
+	return context.WithValue(ctx, sendDeadlineKey{}, time.Time{})
+}
+
 func sendDeadlineFrom(ctx context.Context) time.Time {
 	t, _ := ctx.Value(sendDeadlineKey{}).(time.Time)
 	return t

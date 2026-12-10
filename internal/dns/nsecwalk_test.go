@@ -160,3 +160,34 @@ func TestCanonicalCompare(t *testing.T) {
 		}
 	}
 }
+
+// TestWalkNSECCountsTruncatedSteps covers #512: when the server truncates
+// every UDP answer, each step costs a second query over TCP, and both count
+// toward the walk's Queries and its limit.
+func TestWalkNSECCountsTruncatedSteps(t *testing.T) {
+	t.Parallel()
+	chain := []string{"example.test", "api.example.test", "www.example.test"}
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		i, owner := slices.BinarySearchFunc(chain, q.Name, canonicalCompare)
+		if owner {
+			return dnstest.Reply{A: []string{"192.0.2.1"}}
+		}
+		return dnstest.Reply{RCode: 3, Truncate: true, NSEC: []dnstest.NSEC{{Owner: chain[i-1], Next: chain[i%len(chain)]}}}
+	})
+	res := WalkNSEC(context.Background(), srv.Addr, "example.test", WalkOptions{Timeout: 5 * time.Second})
+	if res.Stop != "" || !slices.Equal(res.Names, []string{"api", "www"}) {
+		t.Fatalf("walk: names %v, stop %q", res.Names, res.Stop)
+	}
+	if got := srv.Queries(); res.Queries != 6 || got != 6 {
+		t.Errorf("walk reports %d queries, the server received %d; want 6 and 6 (three steps, each over UDP then TCP)", res.Queries, got)
+	}
+
+	before := srv.Queries()
+	res = WalkNSEC(context.Background(), srv.Addr, "example.test", WalkOptions{Timeout: 5 * time.Second, MaxQueries: 3})
+	if got := srv.Queries() - before; res.Queries != 3 || got != 3 {
+		t.Errorf("MaxQueries 3: the walk reports %d queries, the server received %d; want 3 and 3", res.Queries, got)
+	}
+	if !strings.Contains(res.Stop, "limit of 3 queries") {
+		t.Errorf("MaxQueries 3: stop %q, want the limit named", res.Stop)
+	}
+}

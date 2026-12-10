@@ -161,8 +161,9 @@ func TestWalkNSECTruncated(t *testing.T) {
 		}
 	}()
 	res = WalkNSEC(context.Background(), pc.LocalAddr().String(), "example.test", WalkOptions{Timeout: 2 * time.Second})
-	if res.Stop == "" || res.Queries != 1 || len(res.Names) != 0 {
-		t.Errorf("TCP unreachable: walk = %+v, want one query, no names and a stop", res)
+	// The TCP attempt is a query of its own (#512).
+	if res.Stop == "" || res.Queries != 2 || len(res.Names) != 0 {
+		t.Errorf("TCP unreachable: walk = %+v, want two queries (UDP, then the TCP attempt), no names and a stop", res)
 	}
 }
 

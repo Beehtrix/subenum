@@ -138,12 +138,24 @@ func cnameExchange(ctx context.Context, resolver *net.Resolver, network string, 
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = conn.Close() }()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
-	defer stop()
+	interrupted := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(interrupted)
+		_ = conn.SetDeadline(time.Now())
+	})
+	defer func() {
+		// Close returns the socket to the pool. A callback that has started
+		// is waited for first: run later, it would set a past deadline on a
+		// socket the next lookup already holds, and fail that lookup with a
+		// timeout it did not earn (#512).
+		if !stop() {
+			<-interrupted
+		}
+		_ = conn.Close()
+	}()
 
 	var idb [2]byte
 	if _, err := rand.Read(idb[:]); err != nil {

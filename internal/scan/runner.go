@@ -711,7 +711,16 @@ func (s *scanState) processJob(ctx context.Context, j job) (finished bool) {
 		return false
 	}
 
-	if outcome == dns.OutcomeFound && isWildcardAnswer(ctx, cfg, s.fp, j.domain, records) {
+	// The name's lookup was sent in time. What settles its result is still
+	// sent when the -max-duration deadline has passed meanwhile: refused a
+	// rate slot, the near-miss probes would return nothing and a wildcard's
+	// answer be reported as a name, and a dangling CNAME lose its hint (#512).
+	settleCtx := ctx
+	if cfg.pastDeadline() {
+		settleCtx = dns.WithoutSendDeadline(ctx)
+	}
+
+	if outcome == dns.OutcomeFound && isWildcardAnswer(settleCtx, cfg, s.fp, j.domain, records) {
 		st.wildcardFiltered.Add(1)
 		s.recordRepeat(j, repeatWildcard)
 		s.observe(false)
@@ -742,7 +751,7 @@ func (s *scanState) processJob(ctx context.Context, j job) (finished bool) {
 		return true
 	}
 
-	s.report(ctx, j.domain, records, partial, j.followed)
+	s.report(settleCtx, j.domain, records, partial, j.followed)
 
 	if cfg.FollowRecords {
 		// Sent before the job completes, as a parent is, so the dispatcher
@@ -775,6 +784,12 @@ func (s *scanState) expandable(ctx context.Context, parent string) bool {
 	// The wildcard probe would query inside the branch, so an out-of-scope
 	// subtree is not probed; the dispatcher counts its children as excluded.
 	if !cfg.live() || cfg.scope.subtreeExcluded(parent) {
+		return true
+	}
+	// Past the -max-duration deadline none of its children is admitted, and
+	// the dispatcher counts them as skipped; the wildcard check would only
+	// fail for want of a rate slot and blame a wildcard (#512).
+	if cfg.pastDeadline() {
 		return true
 	}
 	isWild, err := s.wc.isWildcard(ctx, cfg, parent)

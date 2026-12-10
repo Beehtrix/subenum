@@ -3,6 +3,7 @@ package dns
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"slices"
 	"testing"
@@ -31,6 +32,30 @@ func TestTransfer(t *testing.T) {
 	}
 	if n := srv.QueriesFor("example.test", dnsmessage.TypeAXFR); n != 1 {
 		t.Errorf("AXFR queries = %d, want 1", n)
+	}
+}
+
+// TestTransferLargerThanOneMessage covers #512: a zone too large for one
+// 64 KiB message arrives as several, and every name is read. The test
+// server used to send it as one message with a wrapped length prefix.
+func TestTransferLargerThanOneMessage(t *testing.T) {
+	const n = 5000
+	zone := make([]string, n)
+	for i := range zone {
+		zone[i] = fmt.Sprintf("host-%04d.example.test", i)
+	}
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Type == dnsmessage.TypeAXFR && q.Name == "example.test" {
+			return dnstest.Reply{Transfer: zone}
+		}
+		return dnstest.Refused
+	})
+	names, err := Transfer(context.Background(), srv.Addr, "example.test", 5*time.Second)
+	if err != nil {
+		t.Fatalf("Transfer: %v", err)
+	}
+	if len(names) != n || names[0] != zone[0] || names[n-1] != zone[n-1] {
+		t.Errorf("Transfer gave %d names, want all %d", len(names), n)
 	}
 }
 

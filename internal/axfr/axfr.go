@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
@@ -202,8 +203,11 @@ func Try(ctx context.Context, target string, o Options) Result {
 			if res.Denial != "" || ctx.Err() != nil {
 				break
 			}
-			res.Queries++
-			res.Denial, res.NSEC3 = probeDenial(ctx, o, a.host, addr, target)
+			// Counted as sent: a truncated answer costs a second query,
+			// over TCP (#512).
+			var sent atomic.Int64
+			res.Denial, res.NSEC3 = probeDenial(dns.WithQueryCounter(ctx, &sent), o, a.host, addr, target)
+			res.Queries += max(sent.Load(), 1)
 			probed, probedHost = addr, a.host
 		}
 	}

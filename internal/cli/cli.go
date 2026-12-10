@@ -245,7 +245,10 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.BoolVar(&f.testMode, "simulate", false, "Run in simulation mode without actual DNS queries (for testing)")
 	fs.IntVar(&f.testHitRate, "hit-rate", scan.DefaultHitRate, "In simulation mode, percentage of names that resolve (1-100)")
 	fs.Uint64Var(&f.seed, "seed", 0, "In simulation mode, seed for reproducible results (0 = random; the seed used is printed)")
-	fs.StringVar(&f.simZone, "simulate-zone", "", "Lab mode: answer every query from this scenario file, or a built-in scenario such as lab1 (lab1-lab6, lab7, lab8, lab9, lab10, lab11), via a local DNS server, so no traffic leaves the machine (see the Labs page)")
+	// The range of built-in labs comes from the scenarios compiled in, so a
+	// new lab needs no edit here (#545).
+	labs := labScenarios()
+	fs.StringVar(&f.simZone, "simulate-zone", "", fmt.Sprintf("Lab mode: answer every query from this scenario file, or a built-in scenario such as lab1 (lab1 to lab%d), via a local DNS server, so no traffic leaves the machine (see the Labs page)", labNumber(labs[len(labs)-1])))
 	fs.Var(&f.outputs, "o", "Write results to `file` (in addition to stdout); repeat for several files, each in the format named as a prefix, format:path (jsonl:results.jsonl), else in the one its .json, .jsonl, .ndjson, .csv or .txt extension names unless -format is set, else in -format")
 	fs.IntVar(&f.attempts, "attempts", 0, "Total DNS resolution attempts per subdomain, 1 = no retry (default 1)")
 	fs.IntVar(&f.retries, "retries", 0, "Deprecated: use -attempts instead")

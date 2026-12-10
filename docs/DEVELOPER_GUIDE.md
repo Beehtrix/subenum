@@ -374,6 +374,22 @@ mkdir -p /tmp/subenum-site && rm -rf /tmp/subenum-site/subenum && cp -r docs/_pr
 python3 -m http.server 4000 -d /tmp/subenum-site   # http://localhost:4000/subenum/
 ```
 
+The block above is for a POSIX shell on Linux or macOS. In PowerShell:
+
+```powershell
+docker run --rm -w /src -v "${PWD}/docs:/src/docs:ro" -v "${PWD}/docs/_preview/site:/src/_site" `
+  -e INPUT_SOURCE=./docs -e INPUT_DESTINATION=./_site -e INPUT_TOKEN="$(gh auth token)" `
+  -e GITHUB_WORKSPACE=/src -e GITHUB_REPOSITORY=TMHSDigital/subenum -e PAGES_REPO_NWO=TMHSDigital/subenum `
+  ghcr.io/actions/jekyll-build-pages:v1.0.13
+$site = Join-Path $env:TEMP "subenum-site"
+Remove-Item -Recurse -Force (Join-Path $site "subenum") -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $site | Out-Null
+Copy-Item -Recurse docs/_preview/site (Join-Path $site "subenum")
+python -m http.server 4000 -d $site   # http://localhost:4000/subenum/
+```
+
+Run it from PowerShell itself, not from Git Bash, which rewrites the `/src` paths in the `docker` arguments.
+
 The token is needed because the header shows the latest release tag. `docs/_preview/` is gitignored.
 
 ## Already Shipped

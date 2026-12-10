@@ -65,7 +65,14 @@ clean:
 	rm -f $(BINARY_NAME).exe
 	rm -f tools/$(WORDLIST_GEN)
 
+# The golangci-lint release CI lints with (.github/workflows/go.yml; the
+# devcontainer installs the same). Another release can report more or fewer
+# findings, so a clean run here would not mean a clean run there.
+GOLANGCI_LINT_VERSION := 2.15.0
+
 lint:
+	@golangci-lint version | grep -q "$(GOLANGCI_LINT_VERSION)" || \
+		echo "warning: CI lints with golangci-lint v$(GOLANGCI_LINT_VERSION), and this is another release; see docs/CONTRIBUTING.md" >&2
 	golangci-lint run
 
 # go mod tidy. The go directive must stay go 1.26.0 (CI checks it; x/sys and x/text need it).

@@ -76,9 +76,9 @@ func parseNSEC3Params(data []byte) (NSEC3Params, bool) {
 // set, and reports which denial-of-existence records come back. A zone
 // signed with plain NSEC can be walked to list every name. It sends one
 // query over UDP, and one more over TCP if the answer was truncated; a query
-// counter on ctx (WithQueryCounter) counts both (#512). For an
-// NSEC3 zone it also returns the parameters of the first NSEC3 record, nil
-// when that record is malformed.
+// counter on ctx (WithQueryCounter) counts both (#512). For an NSEC3 zone
+// it also returns the parameters of the first well-formed NSEC3 record, nil
+// when none is.
 func ProbeDenial(ctx context.Context, server, zone string, timeout time.Duration) (Denial, *NSEC3Params, error) {
 	zone = strings.ToLower(strings.TrimSuffix(zone, "."))
 	name := RandomLabel() + "." + zone + "."
